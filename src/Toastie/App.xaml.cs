@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Toastie.Capture;
+using Toastie.Cloud;
+using Toastie.Editor;
+using Toastie.Recording;
+using Toastie.Studio;
+using Forms = System.Windows.Forms;
+
+namespace Toastie;
+
+public partial class App : Application
+{
+    private const string InstanceMutexName = @"Local\Toastie.SingleInstance";
+    private const string BarEventName = @"Local\Toastie.CaptureBar";
+    private const string SettingsEventName = @"Local\Toastie.Settings";
+
+    private Mutex? _instanceMutex;
+    private Forms.NotifyIcon? _tray;
+    private HotkeyWindow? _hotkeys;
+    private TrayFlyout? _flyout;
+    private DateTime _flyoutClosedAt;
+    private SettingsWindow? _settingsWindow;
+    private HistoryWindow? _historyWindow;
+    private CaptureBar? _bar;
+    private DispatcherTimer? _trimTimer;
+    private readonly List<PinWindow> _pins = new();
+
+    public Settings Settings { get; private set; } = new();
+    public History History { get; private set; } = null!;
+    public Captures Captures { get; private set; } = null!;
+    public Thumbnails Thumbnails { get; } = new();
+    public Uploads Cloud { get; private set; } = null!;
+    public Recorder? Recording { get; private set; }
+    public HashSet<ShortcutAction> FailedShortcuts { get; } = new();
+    public UpdateInfo? Update { get; private set; }
+    public bool IsQuitting { get; private set; }
+
+    public static new App Current => (App)Application.Current;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        DispatcherUnhandledException += (_, args) => { Log(args.Exception); args.Handled = true; };
+
+        var instance = InstanceMutexName;
+#if DEBUG
+        // A test copy with its own data folder (TOASTIE_DATA) runs beside your normal one.
+        if (Environment.GetEnvironmentVariable("TOASTIE_DATA") is { Length: > 0 } data) instance += ".Test." + data.GetHashCode().ToString("X");
+#endif
+        _instanceMutex = new Mutex(true, instance, out var first);
+        if (!first)
+        {
+            try { EventWaitHandle.OpenExisting(e.Args.Contains("--settings") ? SettingsEventName : BarEventName).Set(); } catch { }
+            Shutdown();
+            return;
+        }
+        Listen(BarEventName, () => OpenCaptureBar());
+        Listen(SettingsEventName, OpenSettings);
+
+        Settings = Settings.Load();
+        History = new History();
+        Captures = new Captures(this);
+        Cloud = new Uploads(this);
+        StartupEntry.Set(Settings.StartWithWindows);
+
+        Palette.Apply(Resources);
+        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => { Palette.Apply(Resources); UpdateTray(); });
+
+        _hotkeys = new HotkeyWindow();
+        _hotkeys.Pressed += id => Dispatcher.BeginInvoke(() => OnShortcut((ShortcutAction)id));
+        CreateTray();
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("TOASTIE_DATA") is not { Length: > 0 })
+#endif
+        RegisterShortcuts();
+
+        History.Prune(Settings.HistoryDays);
+        var daily = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromHours(6) };
+        daily.Tick += (_, _) => { History.Prune(Settings.HistoryDays); _ = CheckForUpdates(); };
+        daily.Start();
+        _ = CheckForUpdates();
+
+#if DEBUG
+        // Development aids: TOASTIE_PREVIEW=editor|studio|settings|bar|flyout|history opens that window on start.
+        switch (Environment.GetEnvironmentVariable("TOASTIE_PREVIEW"))
+        {
+            case "editor" when History.Recent(20).FirstOrDefault(i => !i.IsVideo) is { } shot: OpenEditor(shot); return;
+            case "studio" when History.Recent(20).FirstOrDefault(i => i.IsVideo && i.Raw is not null) is { } rec: OpenStudio(rec); return;
+            case "settings": OpenSettings(); return;
+            case "bar": OpenCaptureBar(); return;
+            case "history": OpenHistory(); return;
+            case "record":
+                // Records 3 seconds of part of the main screen, then saves it as MP4 and GIF. For checking the encoder.
+                Settings.RecordCountdown = 0;
+                Dispatcher.BeginInvoke(async () =>
+                {
+                    var area = new Native.RECT(100, 100, 900, 700);
+                    foreach (var gif in new[] { false, true })
+                    {
+                        await StartRecording(new Selection(area, IntPtr.Zero, "", null, false), gif);
+                        await Task.Delay(3000);
+                        if (Recording is { } rec) await rec.Stop();
+                        while (Recording is not null) await Task.Delay(200);
+                    }
+                    File.WriteAllLines(Path.Combine(Settings.Folder, "record-test.txt"), History.Items.Where(i => i.IsVideo).Select(i => $"{i.Kind} {i.File} {i.Seconds:F2}s {(File.Exists(i.File) ? new FileInfo(i.File).Length : -1)} bytes"));
+                }, DispatcherPriority.ApplicationIdle);
+                return;
+            case "flyout": Dispatcher.BeginInvoke(() => ToggleFlyout(Forms.Cursor.Position), DispatcherPriority.ApplicationIdle); return;
+        }
+#endif
+
+        if (e.Args.Contains("--settings")) OpenSettings();
+        else if (!Settings.FirstRunDone)
+        {
+            // First run: show the menu once so the shortcuts are in front of you. No welcome screen.
+            Settings.FirstRunDone = true;
+            Settings.Save();
+            Dispatcher.BeginInvoke(() =>
+            {
+                var m = Native.Monitors().First(x => x.Primary);
+                ToggleFlyout(new System.Drawing.Point(m.Work.Right - 160, m.Work.Bottom));
+            }, DispatcherPriority.ApplicationIdle);
+        }
+    }
+
+    private void Listen(string name, Action action)
+    {
+        var ev = new EventWaitHandle(false, EventResetMode.AutoReset, name);
+        new Thread(() => { while (ev.WaitOne()) Dispatcher.BeginInvoke(action); }) { IsBackground = true }.Start();
+    }
+
+    // Shortcuts
+
+    public void RegisterShortcuts()
+    {
+        if (_hotkeys is null) return;
+        FailedShortcuts.Clear();
+        foreach (var (action, keys) in Settings.Shortcuts)
+        {
+            if (string.IsNullOrWhiteSpace(keys)) { Native.UnregisterHotKey(_hotkeys.Handle, (int)action); continue; }
+            if (!TryRegister(action, keys)) FailedShortcuts.Add(action);
+        }
+        if (FailedShortcuts.Count > 0)
+        {
+            var names = string.Join(", ", FailedShortcuts.Select(a => Shortcuts.Display(Settings.Shortcuts[a])));
+            _tray?.ShowBalloonTip(6000, "Shortcut in use", $"Another app is using {names}. Pick a different one in Toastie's settings.", Forms.ToolTipIcon.None);
+        }
+    }
+
+    /// <summary>Registers a global shortcut. Returns false if it's invalid or another app already has it.</summary>
+    public bool TryRegister(ShortcutAction action, string shortcut)
+    {
+        if (_hotkeys is null) return false;
+        Native.UnregisterHotKey(_hotkeys.Handle, (int)action);
+        return Shortcuts.TryParse(shortcut, out var mods, out var key)
+               && Native.RegisterHotKey(_hotkeys.Handle, (int)action, mods | Native.MOD_NOREPEAT, key);
+    }
+
+    /// <summary>Stops listening for every shortcut, so they can be pressed while recording a new one.</summary>
+    public void SuspendShortcuts()
+    {
+        if (_hotkeys is null) return;
+        foreach (var a in Enum.GetValues<ShortcutAction>()) Native.UnregisterHotKey(_hotkeys.Handle, (int)a);
+    }
+
+    private void OnShortcut(ShortcutAction action) => _ = Do(action);
+
+    public async Task Do(ShortcutAction action)
+    {
+        CloseFlyout();
+        switch (action)
+        {
+            case ShortcutAction.CaptureBar: OpenCaptureBar(); break;
+            case ShortcutAction.Area: await Captures.Area(); break;
+            case ShortcutAction.Window: await Captures.Window(); break;
+            case ShortcutAction.Screen: await Captures.Screen(); break;
+            case ShortcutAction.Text: await Captures.Text(); break;
+            case ShortcutAction.Scrolling: await Captures.Scrolling(); break;
+            case ShortcutAction.Record: await Captures.Record(Settings.RecordFormat == "GIF"); break;
+        }
+    }
+
+    // Windows
+
+    public void OpenCaptureBar()
+    {
+        CloseFlyout();
+        if (Recording is not null) return;
+        if (_bar is not null) { _bar.Activate(); return; }
+        _bar = new CaptureBar();
+        _bar.Closed += (_, _) => { _bar = null; ScheduleTrim(); };
+        _bar.Open();
+    }
+
+    public void OpenSettings()
+    {
+        CloseFlyout();
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsWindow();
+            _settingsWindow.Closed += (_, _) => { _settingsWindow = null; ScheduleTrim(); };
+        }
+        _settingsWindow.Show();
+        if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
+        _settingsWindow.Activate();
+    }
+
+    public void OpenHistory()
+    {
+        CloseFlyout();
+        if (_historyWindow is null)
+        {
+            _historyWindow = new HistoryWindow();
+            _historyWindow.Closed += (_, _) => { _historyWindow = null; ScheduleTrim(); };
+        }
+        _historyWindow.Show();
+        if (_historyWindow.WindowState == WindowState.Minimized) _historyWindow.WindowState = WindowState.Normal;
+        _historyWindow.Activate();
+    }
+
+    public void OpenEditor(CaptureItem item)
+    {
+        CloseFlyout();
+        var existing = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.Item == item);
+        if (existing is not null) { existing.Activate(); return; }
+        new EditorWindow(item).Show();
+    }
+
+    public void OpenStudio(CaptureItem item)
+    {
+        CloseFlyout();
+        if (item.Raw is null || !File.Exists(item.Raw))
+        {
+            Notice.Show("This recording can't be edited.", "Its original was removed from the history. You can still open the saved file.");
+            return;
+        }
+        var existing = Windows.OfType<StudioWindow>().FirstOrDefault(w => w.Item == item);
+        if (existing is not null) { existing.Activate(); return; }
+        new StudioWindow(item).Show();
+    }
+
+    public void OpenFolder()
+    {
+        CloseFlyout();
+        try
+        {
+            Directory.CreateDirectory(Settings.SaveFolder);
+            Process.Start(new ProcessStartInfo(Settings.SaveFolder) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Notice.Show("Couldn't open the folder.", ex.Message); }
+    }
+
+    // Pins
+
+    public void Pin(CaptureItem item)
+    {
+        var w = new PinWindow(item);
+        w.Closed += (_, _) => _pins.Remove(w);
+        _pins.Add(w);
+        w.ShowAtCursor();
+    }
+
+    public bool AnyPinLocked => _pins.Any(p => p.Locked);
+
+    public void UnlockPins()
+    {
+        foreach (var p in _pins.Where(p => p.Locked).ToList()) p.Unlock();
+    }
+
+    public void PinsChanged() => UpdateTray();
+
+    // Recording
+
+    public async Task StartRecording(Selection sel, bool gif)
+    {
+        if (Recording is not null) return;
+        var r = new Recorder(this, sel, gif);
+        Recording = r;
+        UpdateTray();
+        r.Finished += () => { Recording = null; UpdateTray(); ScheduleTrim(); };
+        r.Tick += UpdateTray;
+        await r.Start();
+    }
+
+    // Updates
+
+    private async Task CheckForUpdates()
+    {
+        if (!Settings.CheckForUpdates || (DateTime.Now - Settings.LastUpdateCheck).TotalHours < 23) return;
+        Settings.LastUpdateCheck = DateTime.Now;
+        Settings.Save();
+        Update = await UpdateChecker.CheckAsync();
+    }
+
+    // Settings
+
+    public event Action? SettingsChanged;
+
+    public void SaveSettings()
+    {
+        Settings.Save();
+        StartupEntry.Set(Settings.StartWithWindows);
+        History.Prune(Settings.HistoryDays);
+        UpdateTray();
+        SettingsChanged?.Invoke();
+    }
+
+    // Tray
+
+    private void CreateTray()
+    {
+        _tray = new Forms.NotifyIcon { Visible = true };
+        _tray.MouseUp += (_, args) =>
+        {
+            if (args.Button == Forms.MouseButtons.Left && Recording is { } r) { _ = r.Stop(); return; }
+            if (args.Button is Forms.MouseButtons.Left or Forms.MouseButtons.Right) ToggleFlyout(Forms.Cursor.Position);
+        };
+        UpdateTray();
+    }
+
+    public void UpdateTray()
+    {
+        if (_tray is null) return;
+        var icon = IconStore.Tray(Recording is not null);
+        if (!ReferenceEquals(_tray.Icon, icon)) _tray.Icon = icon;
+        var text = Recording is { } r
+            ? $"Toastie: recording, {Format.Timer(r.Elapsed)}. Click to stop."
+            : Settings.Shortcuts.TryGetValue(ShortcutAction.Area, out var s) && s.Length > 0
+                ? $"Toastie: {Shortcuts.Display(s)} captures an area"
+                : "Toastie";
+        if (text.Length > 63) text = text[..63];
+        if (_tray.Text != text) _tray.Text = text;
+        _flyout?.Refresh();
+    }
+
+    private void ToggleFlyout(System.Drawing.Point at)
+    {
+        if (_flyout is not null) { _flyout.Close(); return; }
+        if ((DateTime.UtcNow - _flyoutClosedAt).TotalMilliseconds < 300) return;
+        _flyout = new TrayFlyout(at);
+        _flyout.Closed += (_, _) => { _flyout = null; _flyoutClosedAt = DateTime.UtcNow; ScheduleTrim(); };
+        _flyout.Show();
+    }
+
+    public void CloseFlyout() => _flyout?.Close();
+
+    // Quitting and memory
+
+    public void Quit()
+    {
+        IsQuitting = true;
+        CloseFlyout();
+        if (Recording is { } r) r.Discard();
+        foreach (Window w in Windows.OfType<Window>().ToList()) w.Close();
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        SuspendShortcuts();
+        _hotkeys?.Dispose();
+        if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); }
+        _instanceMutex?.Dispose();
+        base.OnExit(e);
+    }
+
+    /// <summary>Once windows have been closed for a while, hand unused memory back to Windows.</summary>
+    public void ScheduleTrim()
+    {
+        _trimTimer ??= new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(20) };
+        _trimTimer.Stop();
+        _trimTimer.Tick -= TrimTick;
+        _trimTimer.Tick += TrimTick;
+        _trimTimer.Start();
+    }
+
+    private void TrimTick(object? sender, EventArgs e)
+    {
+        _trimTimer!.Stop();
+        if (Windows.OfType<Window>().Any(w => w.IsVisible && w is not PinWindow and not ThumbnailWindow) || Recording is not null) return;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        using var self = Process.GetCurrentProcess();
+        Native.SetProcessWorkingSetSize(self.Handle, -1, -1);
+    }
+
+    public static void Log(Exception ex)
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.Folder);
+            File.AppendAllText(Path.Combine(Settings.Folder, "toastie.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex}\n\n");
+        }
+        catch { }
+    }
+}

@@ -1,0 +1,150 @@
+using System.Windows;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace Toastie;
+
+/// <summary>Monochrome colours for light and dark mode, plus the dot-grid canvas brush. Same values as Brisket.</summary>
+public static class Palette
+{
+    /// <summary>Black at 45%, over everything outside the selection while capturing. Same in both modes.</summary>
+    public static readonly Color Scrim = Color.FromArgb(115, 0, 0, 0);
+    public static readonly Color EdgeLight = Colors.White;
+    public static readonly Color EdgeDark = Color.FromArgb(153, 0, 0, 0);
+    public static readonly Color Record = Color.FromRgb(0xE5, 0x37, 0x2B);
+
+    /// <summary>Annotation colours. Content only: they never colour a button, border or tab.</summary>
+    public static readonly (string Name, Color Color)[] Annotation =
+    {
+        ("Red", Color.FromRgb(0xE5, 0x37, 0x2B)),
+        ("Orange", Color.FromRgb(0xE8, 0x71, 0x0A)),
+        ("Yellow", Color.FromRgb(0xF5, 0xC4, 0x00)),
+        ("Green", Color.FromRgb(0x1E, 0x8E, 0x3E)),
+        ("Blue", Color.FromRgb(0x1A, 0x73, 0xE8)),
+        ("Black", Color.FromRgb(0x11, 0x11, 0x11)),
+        ("White", Color.FromRgb(0xFF, 0xFF, 0xFF)),
+    };
+
+    /// <summary>Brisket's pinboard colours, used as flat background presets in the editor and Studio.</summary>
+    public static readonly (string Name, Color Color)[] Backgrounds =
+    {
+        ("Paper", Color.FromRgb(0xF4, 0xF4, 0xF4)),
+        ("Ink", Color.FromRgb(0x11, 0x11, 0x11)),
+        ("Grey", Color.FromRgb(0x8A, 0x8A, 0x8A)),
+        ("Brick", Color.FromRgb(0xC0, 0x56, 0x3F)),
+        ("Mustard", Color.FromRgb(0xC9, 0x93, 0x3A)),
+        ("Sage", Color.FromRgb(0x5E, 0x8F, 0x5A)),
+        ("Slate blue", Color.FromRgb(0x4C, 0x7B, 0xA8)),
+        ("Plum", Color.FromRgb(0x8A, 0x64, 0xA8)),
+    };
+
+    public static bool IsDark()
+    {
+#if DEBUG
+        // Development aid: TOASTIE_PREVIEW_THEME=light|dark overrides the system setting in Debug builds.
+        var preview = System.Environment.GetEnvironmentVariable("TOASTIE_PREVIEW_THEME");
+        if (preview is "light") return false;
+        if (preview is "dark") return true;
+#endif
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
+    }
+
+    public static void Apply(ResourceDictionary resources)
+    {
+        var dark = IsDark();
+        // Keep the built-in Windows 11 controls (drop-downs, menus) on the same light/dark mode as the palette.
+        Application.Current.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+
+        if (SystemParameters.HighContrast)
+        {
+            // High contrast: hand every token to the system colours the person picked.
+            resources["Paper"] = SystemColors.WindowBrush;
+            resources["Surface"] = SystemColors.WindowBrush;
+            resources["Ink"] = SystemColors.WindowTextBrush;
+            resources["Ink2"] = SystemColors.WindowTextBrush;
+            resources["Ink3"] = SystemColors.GrayTextBrush;
+            resources["Line"] = SystemColors.GrayTextBrush;
+            resources["Selected"] = SystemColors.HighlightBrush;
+            resources["DotCanvas"] = SystemColors.WindowBrush;
+            resources["CanvasFade"] = Brushes.Transparent;
+            resources["ShelfFade"] = Brushes.Transparent;
+            return;
+        }
+
+        Set(resources, "Paper",   dark ? "#121212" : "#F4F4F4");
+        Set(resources, "Surface", dark ? "#1A1A1A" : "#FFFFFF");
+        Set(resources, "Line",    dark ? "#2C2C2C" : "#E2E2E2");
+        Set(resources, "Ink",     dark ? "#F2F2F2" : "#111111");
+        Set(resources, "Ink2",    dark ? "#A6A6A6" : "#5E5E5E");
+        Set(resources, "Ink3",    dark ? "#6E6E6E" : "#8C8C8C");
+        resources["Selected"] = resources["Ink"];
+        resources["DotCanvas"] = DotGrid(dark ? "#0D0D0D" : "#FAFAFA", dark ? "#2E2E2E" : "#D3D3D3");
+        resources["CanvasFade"] = Fade(dark ? "#000000" : "#FAFAFA");
+        resources["ShelfFade"] = ShelfFade(dark ? "#000000" : "#FAFAFA");
+    }
+
+    /// <summary>Looks up a palette brush for code that draws by hand.</summary>
+    public static Brush Brush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
+
+    public static Color ColorOf(string key) => Brush(key) is SolidColorBrush b ? b.Color : Colors.Gray;
+
+    private static void Set(ResourceDictionary r, string key, string hex)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        brush.Freeze();
+        r[key] = brush;
+    }
+
+    /// <summary>A tiled brush: one dot per 18 px cell. Tiling is done by the compositor, so it's free to draw.</summary>
+    private static Brush DotGrid(string background, string dot)
+    {
+        const double cell = 18;
+        var bg = (Color)ColorConverter.ConvertFromString(background);
+        var fg = (Color)ColorConverter.ConvertFromString(dot);
+
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(new SolidColorBrush(bg), null, new RectangleGeometry(new Rect(0, 0, cell, cell))));
+        group.Children.Add(new GeometryDrawing(new SolidColorBrush(fg), null, new EllipseGeometry(new Point(cell / 2, cell / 2), 1.1, 1.1)));
+
+        var brush = new DrawingBrush(group)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new Rect(0, 0, cell, cell),
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, cell, cell),
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Stretch = Stretch.None,
+        };
+        RenderOptions.SetCachingHint(brush, CachingHint.Cache);
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>A soft vignette laid over the dot grid so the dots fade out toward the edges.</summary>
+    private static Brush Fade(string edge)
+    {
+        var c = (Color)ColorConverter.ConvertFromString(edge);
+        var brush = new RadialGradientBrush
+        {
+            Center = new Point(0.5, 0.5), GradientOrigin = new Point(0.5, 0.5), RadiusX = 0.62, RadiusY = 0.62,
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 0.42));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(150, c.R, c.G, c.B), 0.78));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(255, c.R, c.G, c.B), 1.0));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>A diagonal fade: clear dots at the top left, darkening toward the bottom right.</summary>
+    private static Brush ShelfFade(string edge)
+    {
+        var c = (Color)ColorConverter.ConvertFromString(edge);
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 0.25));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(130, c.R, c.G, c.B), 0.65));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(245, c.R, c.G, c.B), 1.0));
+        brush.Freeze();
+        return brush;
+    }
+}

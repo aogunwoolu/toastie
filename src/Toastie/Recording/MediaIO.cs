@@ -1,0 +1,326 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Vortice.MediaFoundation;
+
+namespace Toastie.Recording;
+
+/// <summary>Starts Media Foundation once for the whole app. Everything here uses Windows' own encoders and decoders.</summary>
+public static class Media
+{
+    private static int _started;
+
+    public static void Start()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 0) MediaFactory.MFStartup(true).CheckError();
+    }
+
+    /// <summary>Times in Media Foundation are in 100-nanosecond units.</summary>
+    public const long Second = 10_000_000;
+}
+
+/// <summary>
+/// Writes an MP4: one H.264 video track and any number of AAC audio tracks. Frames go in as top-down BGRA;
+/// audio as 16-bit stereo at 48 kHz. Windows picks a hardware encoder when there is one.
+/// </summary>
+public sealed class VideoWriter : IDisposable
+{
+    public const int AudioRate = 48000;
+    private readonly IMFSinkWriter _writer;
+    private readonly int _video = -1;
+    private readonly List<int> _audio = new();
+    private readonly int _width, _height, _fps;
+    private bool _finished;
+
+    public int Width => _width;
+    public int Height => _height;
+
+    public VideoWriter(string path, int width, int height, int fps, int audioTracks, long bitrate = 0)
+    {
+        Media.Start();
+        _width = width;
+        _height = height;
+        _fps = fps;
+        using var attrs = MediaFactory.MFCreateAttributes(2);
+        attrs.Set(SinkWriterAttributeKeys.ReadwriteEnableHardwareTransforms, 1u);
+        attrs.Set(SinkWriterAttributeKeys.DisableThrottling, 1u);
+        _writer = MediaFactory.MFCreateSinkWriterFromURL(path, null!, attrs);
+
+        if (bitrate <= 0) bitrate = Math.Clamp((long)(width * (long)height * fps * 0.12), 2_000_000, 60_000_000);
+        using (var output = MediaFactory.MFCreateMediaType())
+        {
+            output.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video);
+            output.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.H264);
+            output.Set(MediaTypeAttributeKeys.AvgBitrate, (uint)bitrate);
+            output.Set(MediaTypeAttributeKeys.InterlaceMode, 2u); // progressive
+            output.Set(MediaTypeAttributeKeys.FrameSize, MediaFactory.PackSize((uint)width, (uint)height));
+            output.Set(MediaTypeAttributeKeys.FrameRate, MediaFactory.Pack2UInt32AsUInt64((uint)fps, 1));
+            output.Set(MediaTypeAttributeKeys.PixelAspectRatio, MediaFactory.Pack2UInt32AsUInt64(1, 1));
+            output.Set(MediaTypeAttributeKeys.Mpeg2Profile, 100u); // High
+            _video = _writer.AddStream(output);
+        }
+        using (var input = MediaFactory.MFCreateMediaType())
+        {
+            input.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video);
+            input.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.Rgb32);
+            input.Set(MediaTypeAttributeKeys.InterlaceMode, 2u);
+            input.Set(MediaTypeAttributeKeys.FrameSize, MediaFactory.PackSize((uint)width, (uint)height));
+            input.Set(MediaTypeAttributeKeys.FrameRate, MediaFactory.Pack2UInt32AsUInt64((uint)fps, 1));
+            input.Set(MediaTypeAttributeKeys.PixelAspectRatio, MediaFactory.Pack2UInt32AsUInt64(1, 1));
+            input.Set(MediaTypeAttributeKeys.DefaultStride, (uint)(width * 4)); // positive: rows run top to bottom
+            _writer.SetInputMediaType(_video, input, null!);
+        }
+
+        for (var i = 0; i < audioTracks; i++)
+        {
+            using var output = MediaFactory.MFCreateMediaType();
+            output.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Audio);
+            output.Set(MediaTypeAttributeKeys.Subtype, AudioFormatGuids.Aac);
+            output.Set(MediaTypeAttributeKeys.AudioBitsPerSample, 16u);
+            output.Set(MediaTypeAttributeKeys.AudioSamplesPerSecond, (uint)AudioRate);
+            output.Set(MediaTypeAttributeKeys.AudioNumChannels, 2u);
+            output.Set(MediaTypeAttributeKeys.AudioAvgBytesPerSecond, 24000u);
+            var stream = _writer.AddStream(output);
+            using var input = MediaFactory.MFCreateMediaType();
+            input.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Audio);
+            input.Set(MediaTypeAttributeKeys.Subtype, AudioFormatGuids.Pcm);
+            input.Set(MediaTypeAttributeKeys.AudioBitsPerSample, 16u);
+            input.Set(MediaTypeAttributeKeys.AudioSamplesPerSecond, (uint)AudioRate);
+            input.Set(MediaTypeAttributeKeys.AudioNumChannels, 2u);
+            input.Set(MediaTypeAttributeKeys.AudioBlockAlignment, 4u);
+            input.Set(MediaTypeAttributeKeys.AudioAvgBytesPerSecond, (uint)(AudioRate * 4));
+            _writer.SetInputMediaType(stream, input, null!);
+            _audio.Add(stream);
+        }
+        _writer.BeginWriting();
+    }
+
+    /// <summary>Writes one frame of top-down BGRA pixels. Time and duration are in 100 ns units.</summary>
+    public void WriteVideo(IntPtr pixels, int stride, long time, long duration = 0)
+    {
+        var size = _width * 4 * _height;
+        using var buffer = MediaFactory.MFCreateMemoryBuffer(size);
+        buffer.Lock(out var dest, out _, out _);
+        try
+        {
+            if (stride == _width * 4) CopyMemory(dest, pixels, (uint)size);
+            else for (var y = 0; y < _height; y++) CopyMemory(dest + y * _width * 4, pixels + y * stride, (uint)(_width * 4));
+        }
+        finally { buffer.Unlock(); }
+        buffer.CurrentLength = size;
+        using var sample = MediaFactory.MFCreateSample();
+        sample.AddBuffer(buffer);
+        sample.SampleTime = time;
+        sample.SampleDuration = duration > 0 ? duration : Media.Second / _fps;
+        _writer.WriteSample(_video, sample);
+    }
+
+    public void WriteVideo(byte[] pixels, long time, long duration = 0)
+    {
+        var h = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try { WriteVideo(h.AddrOfPinnedObject(), _width * 4, time, duration); }
+        finally { h.Free(); }
+    }
+
+    /// <summary>Writes interleaved 16-bit stereo samples to an audio track.</summary>
+    public void WriteAudio(int track, short[] samples, int count, long time)
+    {
+        if (track < 0 || track >= _audio.Count || count <= 0) return;
+        var bytes = count * 2;
+        using var buffer = MediaFactory.MFCreateMemoryBuffer(bytes);
+        buffer.Lock(out var dest, out _, out _);
+        try { Marshal.Copy(samples, 0, dest, count); }
+        finally { buffer.Unlock(); }
+        buffer.CurrentLength = bytes;
+        using var sample = MediaFactory.MFCreateSample();
+        sample.AddBuffer(buffer);
+        sample.SampleTime = time;
+        sample.SampleDuration = (long)(count / 2) * Media.Second / AudioRate;
+        _writer.WriteSample(_audio[track], sample);
+    }
+
+    public void Finish()
+    {
+        if (_finished) return;
+        _finished = true;
+        _writer.Finalize();
+    }
+
+    public void Dispose()
+    {
+        try { Finish(); } catch { }
+        _writer.Dispose();
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")]
+    private static extern void CopyMemory(IntPtr dest, IntPtr src, uint count);
+}
+
+/// <summary>Reads an MP4 back as top-down BGRA frames, or as 16-bit stereo 48 kHz audio from one of its tracks.</summary>
+public sealed class VideoReader : IDisposable
+{
+    private readonly IMFSourceReader _reader;
+    private readonly bool _audio;
+    public int Width { get; }
+    public int Height { get; }
+    public int Stride { get; private set; }
+    public long Duration { get; }
+    public bool Ended { get; private set; }
+
+    /// <summary>Opens the video track, or audio track number <paramref name="audioTrack"/> (0 is the first).</summary>
+    public VideoReader(string path, int audioTrack = -1)
+    {
+        Media.Start();
+        using var attrs = MediaFactory.MFCreateAttributes(2);
+        attrs.Set(SourceReaderAttributeKeys.EnableVideoProcessing, 1u);
+        _reader = MediaFactory.MFCreateSourceReaderFromURL(path, attrs);
+        _audio = audioTrack >= 0;
+        _reader.SetStreamSelection(SourceReaderIndex.AllStreams, false);
+
+        try
+        {
+            var v = _reader.GetPresentationAttribute(SourceReaderIndex.MediaSource, PresentationDescriptionAttributeKeys.Duration);
+            Duration = v.Value is ulong u ? (long)u : v.Value is long l ? l : 0;
+        }
+        catch { }
+
+        if (!_audio)
+        {
+            _reader.SetStreamSelection(SourceReaderIndex.FirstVideoStream, true);
+            using var type = MediaFactory.MFCreateMediaType();
+            type.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video);
+            type.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.Rgb32);
+            _reader.SetCurrentMediaType(SourceReaderIndex.FirstVideoStream, type);
+            using var current = _reader.GetCurrentMediaType(SourceReaderIndex.FirstVideoStream);
+            MediaFactory.UnpackSize(current.GetUInt64(MediaTypeAttributeKeys.FrameSize), out var w, out var h);
+            Width = (int)w;
+            Height = (int)h;
+            var stride = (int)MediaFactory.MFGetAttributeUInt32(current, MediaTypeAttributeKeys.DefaultStride, (uint)(Width * 4));
+            Stride = stride;
+        }
+        else
+        {
+            var index = AudioStreamIndex(audioTrack);
+            if (index < 0) throw new InvalidOperationException("No such audio track.");
+            _stream = index;
+            _reader.SetStreamSelection(index, true);
+            using var type = MediaFactory.MFCreateMediaType();
+            type.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Audio);
+            type.Set(MediaTypeAttributeKeys.Subtype, AudioFormatGuids.Pcm);
+            type.Set(MediaTypeAttributeKeys.AudioBitsPerSample, 16u);
+            type.Set(MediaTypeAttributeKeys.AudioSamplesPerSecond, (uint)VideoWriter.AudioRate);
+            type.Set(MediaTypeAttributeKeys.AudioNumChannels, 2u);
+            type.Set(MediaTypeAttributeKeys.AudioBlockAlignment, 4u);
+            type.Set(MediaTypeAttributeKeys.AudioAvgBytesPerSecond, (uint)(VideoWriter.AudioRate * 4));
+            _reader.SetCurrentMediaType(index, type);
+        }
+    }
+
+    private readonly int _stream = (int)SourceReaderIndex.FirstVideoStream;
+
+    private int AudioStreamIndex(int n)
+    {
+        var found = 0;
+        for (var i = 0; i < 16; i++)
+        {
+            try
+            {
+                using var t = _reader.GetNativeMediaType(i, 0);
+                if (t.GetGUID(MediaTypeAttributeKeys.MajorType) != MediaTypeGuids.Audio) continue;
+                if (found++ == n) return i;
+            }
+            catch { break; }
+        }
+        return -1;
+    }
+
+    public static int AudioTracks(string path)
+    {
+        try
+        {
+            Media.Start();
+            using var r = MediaFactory.MFCreateSourceReaderFromURL(path, null!);
+            var count = 0;
+            for (var i = 0; i < 16; i++)
+            {
+                try
+                {
+                    using var t = r.GetNativeMediaType(i, 0);
+                    if (t.GetGUID(MediaTypeAttributeKeys.MajorType) == MediaTypeGuids.Audio) count++;
+                }
+                catch { break; }
+            }
+            return count;
+        }
+        catch { return 0; }
+    }
+
+    public void Seek(long time)
+    {
+        _reader.SetCurrentPosition(Math.Max(0, time));
+        Ended = false;
+    }
+
+    /// <summary>Reads the next video frame into <paramref name="dest"/> (top-down BGRA, Width*4 stride). Returns its time, or -1 at the end.</summary>
+    public long ReadFrame(byte[] dest)
+    {
+        while (true)
+        {
+            using var sample = _reader.ReadSample(SourceReaderIndex.FirstVideoStream, SourceReaderControlFlag.None, out _, out var flags, out var time);
+            if ((flags & SourceReaderFlag.EndOfStream) != 0 || sample is null)
+            {
+                if ((flags & SourceReaderFlag.EndOfStream) != 0) { Ended = true; return -1; }
+                continue;
+            }
+            using var buffer = sample.ConvertToContiguousBuffer();
+            buffer.Lock(out var src, out _, out var length);
+            try
+            {
+                var row = Width * 4;
+                var stride = Stride;
+                if (stride == row) Marshal.Copy(src, dest, 0, Math.Min(length, dest.Length));
+                else if (stride < 0)
+                {
+                    // Bottom-up: the first row in memory is the last one on screen.
+                    for (var y = 0; y < Height; y++) Marshal.Copy(src + (Height - 1 - y) * row, dest, y * row, row);
+                }
+                else for (var y = 0; y < Height; y++) Marshal.Copy(src + y * stride, dest, y * row, row);
+            }
+            finally { buffer.Unlock(); }
+            return time;
+        }
+    }
+
+    /// <summary>Reads all of an audio track as interleaved 16-bit stereo samples.</summary>
+    public short[] ReadAllAudio()
+    {
+        var chunks = new List<short[]>();
+        var total = 0;
+        while (true)
+        {
+            using var sample = _reader.ReadSample(_stream, SourceReaderControlFlag.None, out _, out var flags, out var time);
+            if ((flags & SourceReaderFlag.EndOfStream) != 0) break;
+            if (sample is null) continue;
+            using var buffer = sample.ConvertToContiguousBuffer();
+            buffer.Lock(out var src, out _, out var length);
+            try
+            {
+                // Place each chunk at its timestamp so gaps (pauses, dropped buffers) stay in sync.
+                var at = (int)(time * VideoWriter.AudioRate / Media.Second) * 2;
+                if (at > total) { chunks.Add(new short[at - total]); total = at; }
+                var s = new short[length / 2];
+                Marshal.Copy(src, s, 0, s.Length);
+                chunks.Add(s);
+                total += s.Length;
+            }
+            finally { buffer.Unlock(); }
+        }
+        var all = new short[total];
+        var pos = 0;
+        foreach (var c in chunks) { Array.Copy(c, 0, all, pos, c.Length); pos += c.Length; }
+        return all;
+    }
+
+    public void Dispose() => _reader.Dispose();
+}
