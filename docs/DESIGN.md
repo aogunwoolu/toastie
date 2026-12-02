@@ -368,6 +368,7 @@ Glyphs to start from. These are standard Segoe MDL2 and Fluent code points; chec
 | Switch knob | 120 ms | `CubicEase` `EaseOut` | 20px, as in `Styles.xaml` |
 | Thumbnail stack making room for a new one | 120 ms | `CubicEase` `EaseOut` | Existing thumbnails slide up by one slot |
 | Thumbnail stack following you to another monitor | 200 ms | `CubicEase` `EaseOut` | The stack slides to the new monitor's corner |
+| Dragging a thumbnail out | 100 to 180 ms | Cubic ease-out | The picture follows the pointer; on a drop it shrinks into the target (160 ms), on a cancel it flies back (180 ms) |
 | Content sliding in inside an open window (Brisket's shelf pattern) | 110 to 120 ms | `CubicEase` `EaseOut` | `TranslateTransform` on the root element, 24px at most |
 | Pin zoom and opacity label | Shown for 1 s, then hidden | None | Appears and disappears; no fade |
 | Countdown | 1 s per number | None | The number changes, nothing else |
@@ -619,7 +620,8 @@ The plan's "Quick Access" overlay. In the UI it's called the **thumbnail**. 240 
 
 - Buttons: Copy (Ctrl+C), Save (Ctrl+S), Edit (E: the editor, or Studio for a recording), Pin (P: screenshots only), Close (Esc). For a recording, Pin is replaced by Delete.
 - Opens without taking focus. Clicking it focuses it, and then its keys work. While it has focus its border is 2px `Ink`.
-- Thumbnails stay until you close them. Dragging one into another app leaves it in place. "Close the thumbnail after" in Settings defaults to Never.
+- Thumbnails stay until you close them or drag them out. "Close the thumbnail after" in Settings defaults to Never.
+- Dragging one out: a copy of the picture (180 wide, `Surface`, 1px `Ink3`, 88% opacity, clicks pass through it) follows the pointer, and the thumbnail fades to 15% (100 ms). On a drop the copy shrinks into the pointer and fades (160 ms) and the thumbnail closes; "Close the thumbnail after dragging it out" in Settings keeps it instead. On a cancel the copy flies back to the thumbnail (180 ms) and it fades back in.
 - Up to four stack upwards, 12px apart, newest at the bottom, the others sliding up one slot (120 ms). A fifth capture moves the oldest out; "Bring back the last thumbnail" in the tray menu restores it.
 - The stack follows you: when the window you're working in is on another monitor, the whole stack slides to that monitor's corner (200 ms, `CubicEase` `EaseOut`). Clicking a thumbnail or another Toastie window doesn't move it.
 - The close timer (Settings) pauses while the pointer is over it or it has focus.
@@ -832,4 +834,8 @@ The spec says to change this file when a rule turns out to be wrong for a real s
 | 5.8 | The bar closes on Stop | It turns into "Saving the recording, 40%" while the video is made | Making the finished video takes a few seconds; the bar is where you're looking |
 | 6.4 | "Recording starts in 3. Esc cancels." | The tile shows the number; the caption under it reads "Recording starts soon. Esc cancels." A self-timer for screenshots doesn't take the keyboard and says "Click to cancel." | The number is already on the tile. A self-timer has to leave the keyboard with your app, or you couldn't open the menu you're timing |
 | 3 (item 1), 4.2 | Background presets are solids only | Nine gradient backgrounds as well, in the editor and Studio | Requested. They are content, like annotation colours, so the chrome stays monochrome. Section 4.2 sets what they may look like |
+| 4.2 | "Custom" opens the Windows colour dialog | Toastie's own colour picker: a 240x160 saturation and brightness square, a hue strip, the hex value in `Mono`, the annotation colours and the last seven colours picked. `Surface`, 1px `Ink3`, one `Solid` ("Use colour") | The Windows dialog is from another era and doesn't follow light or dark mode |
+| 4.2 | Gradient presets only | You can make your own gradients (two to four colours and a direction, CSS angles) and turn the grain off. Your gradients sit after the presets; right-click one to edit or delete it | Requested |
+| 5.7 | One toolbar row, 48 tall | The toolbar's groups wrap onto more rows when the window is narrow | Fixed-width groups were cut off in small windows |
+| New | | While a scrolling capture runs, a panel beside the area (280 wide) shows a 240px-wide preview of the page so far, kept scrolled to the newest part, above the status and Cancel and Done. It's built a few rows at a time, so it costs the same however long the page gets | Requested: you can see what's been captured and stop at the right place |
 | New | | Capture history window: a dot-canvas header (70 tall, title 20 SemiBold), All, Screenshots and Recordings chips, cards 236 wide on `Surface` with radius 8, and a footer of keyboard hints in 12 `Ink2` | The history needed a screen; it borrows Brisket's shelf cards and footer |

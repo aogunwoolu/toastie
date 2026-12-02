@@ -40,7 +40,7 @@
     <DockPanel>
         <!-- Toolbar -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
-            <DockPanel Height="48" Margin="10,0" LastChildFill="False">
+            <WrapPanel x:Name="Toolbar" MinHeight="48" Margin="10,4" ItemHeight="40">
                 <StackPanel x:Name="Tools" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center"
                             KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle">
                     <RadioButton Style="{StaticResource ToolButton}" Tag="Select" ToolTip="Select and move (V)" AutomationProperties.Name="Select and move" AutomationProperties.AcceleratorKey="V">
@@ -96,7 +96,7 @@
                     <Button x:Name="ClearCropButton" Style="{StaticResource Quiet}" Content="Remove crop" Margin="6,0,0,0" Click="ClearCrop_Click" Visibility="Collapsed" />
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel x:Name="RightTools" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                     <Button Style="{StaticResource Tool}" Click="Private_Click" ToolTip="Finds emails, card numbers, IP addresses and keys, and offers to hide them">
                         <TextBlock Text="Hide private details" />
                     </Button>
@@ -113,7 +113,7 @@
                         <ComboBoxItem Content="200%" Tag="2" />
                     </ComboBox>
                 </StackPanel>
-            </DockPanel>
+            </WrapPanel>
         </Border>
 
         <!-- Footer -->
@@ -152,6 +152,7 @@
                             <WrapPanel x:Name="BackdropSwatches" Margin="10,8,10,4" />
                             <StackPanel Orientation="Horizontal" Margin="12,0,12,12">
                                 <Button Style="{StaticResource Quiet}" Content="Colour" Click="BackdropColour_Click" />
+                                <Button Style="{StaticResource Quiet}" Content="Gradient" Margin="8,0,0,0" Click="BackdropGradient_Click" ToolTip="Make your own gradient" />
                                 <Button Style="{StaticResource Quiet}" Content="Image" Margin="8,0,0,0" Click="BackdropImage_Click" />
                             </StackPanel>
                         </StackPanel>
@@ -189,6 +190,16 @@
                                 <TextBlock Style="{StaticResource RowTitle}" Text="Shadow" />
                                 <CheckBox x:Name="ShadowSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
                                           AutomationProperties.Name="Shadow" />
+                            </Grid>
+                            <Rectangle Style="{StaticResource Divider}" />
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="Grain on gradients" />
+                                    <TextBlock Style="{StaticResource RowHint}" Text="A fine texture. Turn it off for a perfectly smooth gradient." />
+                                </StackPanel>
+                                <CheckBox x:Name="GrainSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
+                                          AutomationProperties.Name="Grain on gradients" />
                             </Grid>
                         </StackPanel>
                     </Border>

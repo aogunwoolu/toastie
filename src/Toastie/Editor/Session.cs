@@ -79,11 +79,15 @@ public sealed class Session
             foreach (var key in Doc.Layers.Select(l => l.Image).Distinct())
             {
                 if (!Images.TryGetValue(key, out var bmp)) continue;
-                var e = zip.CreateEntry($"images/{key}.png", CompressionLevel.NoCompression);
-                using var es = e.Open();
+                // The PNG encoder needs a stream it can seek in, and a zip entry being written isn't one.
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(bmp));
-                enc.Save(es);
+                using var ms = new MemoryStream();
+                enc.Save(ms);
+                var e = zip.CreateEntry($"images/{key}.png", CompressionLevel.NoCompression);
+                using var es = e.Open();
+                ms.Position = 0;
+                ms.CopyTo(es);
             }
         }
         File.Move(tmp, path, overwrite: true);

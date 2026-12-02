@@ -19,27 +19,32 @@ public static class Gradients
 {
     public static readonly Gradient[] All =
     {
-        new("dusk", "Dusk", new[] { "#16213A", "#5B3A52", "#D9825B" }, 135),
-        new("sea-glass", "Sea glass", new[] { "#0E3B47", "#2F7F7A", "#A9D8C4" }, 135),
-        new("ember", "Ember", new[] { "#24100F", "#A8381F", "#F2A65A" }, 150),
-        new("moss", "Moss", new[] { "#16281D", "#3E6B45", "#B7C98A" }, 120),
+        new("dusk", "Dusk", new[] { "#D9825B", "#5B3A52", "#16213A" }, 135),
+        new("sea-glass", "Sea glass", new[] { "#A9D8C4", "#2F7F7A", "#0E3B47" }, 135),
+        new("ember", "Ember", new[] { "#F2A65A", "#A8381F", "#24100F" }, 150),
+        new("moss", "Moss", new[] { "#B7C98A", "#3E6B45", "#16281D" }, 120),
         new("sand", "Sand", new[] { "#F3E7D6", "#E2C7A3", "#C79B76" }, 135),
         new("peach", "Peach", new[] { "#FBE3D3", "#F2B49B", "#D9777A" }, 145),
-        new("slate", "Slate", new[] { "#1C2530", "#425567", "#9BAFC0" }, 125),
+        new("slate", "Slate", new[] { "#9BAFC0", "#425567", "#1C2530" }, 125),
         new("citrus", "Citrus", new[] { "#F7D46B", "#F29A4E", "#D9573B" }, 140),
-        new("graphite", "Graphite", new[] { "#0B0B0B", "#2A2A2A", "#5C5C5C" }, 135),
+        new("graphite", "Graphite", new[] { "#5C5C5C", "#2A2A2A", "#0B0B0B" }, 135),
     };
 
-    public static Gradient? Find(string? id) => All.FirstOrDefault(g => g.Id == id);
+    /// <summary>The presets, then the gradients you made.</summary>
+    public static IEnumerable<Gradient> Everything => All.Concat(Custom);
+
+    public static IReadOnlyList<Gradient> Custom => Application.Current is App app ? app.Settings.CustomGradients : Array.Empty<Gradient>();
+
+    public static Gradient? Find(string? id) => All.FirstOrDefault(g => g.Id == id) ?? Custom.FirstOrDefault(g => g.Id == id);
 
     private static Color C(string hex) => (Color)ColorConverter.ConvertFromString(hex);
 
     private static LinearGradientBrush Linear(Gradient g)
     {
-        // Angle in degrees, 0 pointing right, turning clockwise; mapped onto the unit box.
+        // Angles work as in CSS: 0 runs upwards, 90 to the right, 135 from top left to bottom right.
         var rad = g.Angle * Math.PI / 180;
-        var dx = Math.Cos(rad) / 2;
-        var dy = Math.Sin(rad) / 2;
+        var dx = Math.Sin(rad) / 2;
+        var dy = -Math.Cos(rad) / 2;
         var brush = new LinearGradientBrush { StartPoint = new Point(0.5 - dx, 0.5 - dy), EndPoint = new Point(0.5 + dx, 0.5 + dy) };
         for (var i = 0; i < g.Colours.Length; i++)
             brush.GradientStops.Add(new GradientStop(C(g.Colours[i]), g.Colours.Length == 1 ? 0 : i / (double)(g.Colours.Length - 1)));
@@ -52,21 +57,23 @@ public static class Gradients
 
     private static readonly Dictionary<(string, int, int), BitmapSource> Cache = new();
 
+    private static string Key(Gradient g, bool grain) => $"{string.Join(",", g.Colours)}|{g.Angle}|{grain}";
+
     /// <summary>The background at a given size, with its light and grain. Cached, as it's reused for every video frame.</summary>
-    public static BitmapSource Render(Gradient g, int width, int height)
+    public static BitmapSource Render(Gradient g, int width, int height, bool grain = true)
     {
         width = Math.Max(1, width);
         height = Math.Max(1, height);
         lock (Cache)
         {
-            if (Cache.TryGetValue((g.Id, width, height), out var hit)) return hit;
+            if (Cache.TryGetValue((Key(g, grain), width, height), out var hit)) return hit;
             if (Cache.Count > 12) Cache.Clear();
         }
 
         // Drawn by hand rather than with WPF, so it works on Studio's export thread too.
         var stops = g.Colours.Select(C).ToArray();
         var rad = g.Angle * Math.PI / 180;
-        double ux = Math.Cos(rad), uy = Math.Sin(rad);
+        double ux = Math.Sin(rad), uy = -Math.Cos(rad);
         // Project the corners onto the direction to find where the gradient starts and ends.
         var proj = new[] { 0.0, width * ux, height * uy, width * ux + height * uy };
         double min = proj.Min(), span = Math.Max(1, proj.Max() - proj.Min());
@@ -94,14 +101,14 @@ public static class Gradients
             b = b + (255 - b) * light - b * shade;
 
             // Fine grain: a fixed pattern (the same every frame) that also hides banding.
-            var n = rnd.Next(-5, 6);
+            var n = grain ? rnd.Next(-5, 6) : 0;
             var i = (y * width + x) * 4;
             px.Data[i] = (byte)Math.Clamp(b + n, 0, 255);
             px.Data[i + 1] = (byte)Math.Clamp(gg + n, 0, 255);
             px.Data[i + 2] = (byte)Math.Clamp(r + n, 0, 255);
             px.Data[i + 3] = 255;
         }        var bmp = px.ToBitmap();
-        lock (Cache) Cache[(g.Id, width, height)] = bmp;
+        lock (Cache) Cache[(Key(g, grain), width, height)] = bmp;
         return bmp;
     }
 }

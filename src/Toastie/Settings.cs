@@ -31,6 +31,8 @@ public sealed class Settings
     /// <summary>Seconds before the thumbnail closes by itself. 0 keeps it until you close it.</summary>
     public int ThumbnailSeconds { get; set; }
     public bool OpenEditorStraightAway { get; set; }
+    /// <summary>Close a thumbnail once it has been dragged into another app.</summary>
+    public bool CloseThumbnailAfterDrag { get; set; } = true;
 
     // Files
     public string SaveFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Toastie");
@@ -76,6 +78,10 @@ public sealed class Settings
     public bool CheckForUpdates { get; set; } = true;
     public DateTime LastUpdateCheck { get; set; }
     public bool FirstRunDone { get; set; }
+
+    // Colours: the last few picked, and gradients you made.
+    public List<string> RecentColours { get; set; } = new();
+    public List<Gradient> CustomGradients { get; set; } = new();
 
     // Editor: each tool remembers the last style used with it.
     public Dictionary<string, ToolStyle> ToolStyles { get; set; } = new();

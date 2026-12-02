@@ -185,6 +185,7 @@ public sealed class Backdrop
     /// <summary>"Transparent", "Colour", "Gradient", "Image".</summary>
     public string Fill { get; set; } = "Colour";
     public string Gradient { get; set; } = "dusk";
+    public bool Grain { get; set; } = true;
     public string Colour { get; set; } = "#4C7BA8";
     public string? ImagePath { get; set; }
     public double Padding { get; set; } = 64;

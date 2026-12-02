@@ -376,14 +376,20 @@ public partial class StudioWindow : Window
         }
         Swatch("None", null);
         foreach (var (name, c) in Palette.Backgrounds) Swatch(name, Format.Hex(c));
-        foreach (var gr in Gradients.All)
+        foreach (var gr in Gradients.Everything)
         {
             var r = new RadioButton
             {
                 Style = (Style)FindResource("Swatch"), GroupName = "StudioBg", ToolTip = gr.Name, Background = Gradients.Swatch(gr),
                 IsChecked = _p.Background == "Gradient" && _p.Gradient == gr.Id,
             };
-            System.Windows.Automation.AutomationProperties.SetName(r, gr.Name + " gradient");
+            var custom = Gradients.Custom.Contains(gr);
+            System.Windows.Automation.AutomationProperties.SetName(r, custom ? "Your gradient" : gr.Name + " gradient");
+            if (custom)
+            {
+                r.ToolTip = "Your gradient. Right-click to edit or delete it.";
+                r.ContextMenu = GradientEditor.Menu(this, gr, () => { _rebuild = true; BuildInspector(); RequestFrame(TimelineView.Playhead); });
+            }
             r.Click += (_, _) => Edit(() =>
             {
                 _p.Background = "Gradient";
@@ -399,10 +405,14 @@ public partial class StudioWindow : Window
         var colour = new Button { Style = (Style)FindResource("Quiet"), Content = "Colour" };
         colour.Click += (_, _) =>
         {
-            var c = (Color)ColorConverter.ConvertFromString(_p.Colour);
-            using var d = new System.Windows.Forms.ColorDialog { FullOpen = true, Color = System.Drawing.Color.FromArgb(c.R, c.G, c.B) };
-            if (d.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-            Edit(() => { _p.Background = "Colour"; _p.Colour = $"#{d.Color.R:X2}{d.Color.G:X2}{d.Color.B:X2}"; if (_p.Padding == 0) _p.Padding = 64; BuildInspector(); });
+            if (ColourPicker.Pick(this, _p.Colour, "Background colour") is not { } hex) return;
+            Edit(() => { _p.Background = "Colour"; _p.Colour = hex; if (_p.Padding == 0) _p.Padding = 64; BuildInspector(); });
+        };
+        var gradient = new Button { Style = (Style)FindResource("Quiet"), Content = "Gradient", Margin = new Thickness(8, 0, 0, 0), ToolTip = "Make your own gradient" };
+        gradient.Click += (_, _) =>
+        {
+            if (GradientEditor.Edit(this) is not { } made) return;
+            Edit(() => { _p.Background = "Gradient"; _p.Gradient = made.Id; if (_p.Padding == 0) _p.Padding = 64; if (_p.Radius == 0) _p.Radius = 12; BuildInspector(); });
         };
         var image = new Button { Style = (Style)FindResource("Quiet"), Content = "Image", Margin = new Thickness(8, 0, 0, 0) };
         image.Click += (_, _) =>
@@ -411,6 +421,7 @@ public partial class StudioWindow : Window
             if (d.ShowDialog(this) == true) Edit(() => { _p.Background = "Image"; _p.Image = d.FileName; if (_p.Padding == 0) _p.Padding = 64; BuildInspector(); });
         };
         bgButtons.Children.Add(colour);
+        bgButtons.Children.Add(gradient);
         bgButtons.Children.Add(image);
         bg.Children.Add(bgButtons);
 
@@ -420,6 +431,7 @@ public partial class StudioWindow : Window
         Combo(frame, "Corners", new[] { 0, 8, 12, 16, 24 }.Select(v => ($"{v} px", (object)(double)v)), _p.Radius, v => _p.Radius = (double)v);
         Combo(frame, "Shape", new[] { ("Original", "Source"), ("Wide, 16:9", "16:9"), ("Square, 1:1", "1:1"), ("Tall, 9:16", "9:16") }.Select(x => (x.Item1, (object)x.Item2)), _p.Aspect, v => _p.Aspect = (string)v);
         Switch(frame, "Shadow", null, _p.Shadow, v => _p.Shadow = v);
+        Switch(frame, "Grain on gradients", "A fine texture. Turn it off for a perfectly smooth gradient.", _p.Grain, v => _p.Grain = v);
 
         Section("Cursor");
         var cursor = Group();

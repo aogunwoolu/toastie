@@ -96,6 +96,28 @@ public partial class App : Application
             case "editor" when History.Recent(20).FirstOrDefault(i => !i.IsVideo) is { } shot: OpenEditor(shot); return;
             case "studio" when History.Recent(20).FirstOrDefault(i => i.IsVideo && i.Raw is not null) is { } rec: OpenStudio(rec); return;
             case "settings": OpenSettings(); return;
+            case "colour": Dispatcher.BeginInvoke(() => { ColourPicker.Pick(null, "#4C7BA8"); Shutdown(); }, DispatcherPriority.ApplicationIdle); return;
+            case "gradient-editor": Dispatcher.BeginInvoke(() => { GradientEditor.Edit(null); Shutdown(); }, DispatcherPriority.ApplicationIdle); return;
+            case "editor-narrow" when History.Recent(20).FirstOrDefault(i => !i.IsVideo) is { } small:
+                var narrow = new EditorWindow(small) { Width = 760, Height = 560 };
+                narrow.Show();
+                return;
+            case "selftest":
+                // Saves and reopens a project, the path Save and copy takes. Writes the outcome to selftest.txt.
+                try
+                {
+                    var s = Editor.Session.FromImage(new Pixels(320, 200).ToBitmap());
+                    s.Doc.Shapes.Add(new Editor.TextShape { At = new Point(10, 10), Text = "Toastie" });
+                    s.Doc.Backdrop.On = true; s.Doc.Backdrop.Fill = "Gradient"; s.Doc.Backdrop.Grain = false;
+                    var file = Path.Combine(Settings.Folder, "selftest.toastie");
+                    s.Save(file);
+                    var back = Editor.Session.Load(file);
+                    var bmp = back.Renderer.Export(back.Doc);
+                    File.WriteAllText(Path.Combine(Settings.Folder, "selftest.txt"), $"ok {back.Doc.Shapes.Count} shapes, export {bmp.PixelWidth}x{bmp.PixelHeight}");
+                }
+                catch (Exception ex) { File.WriteAllText(Path.Combine(Settings.Folder, "selftest.txt"), "failed " + ex); }
+                Shutdown();
+                return;
             case "gradients":
                 // Writes every gradient background to one sheet, for checking them by eye.
                 var sheet = new Pixels(3 * 400 + 40, 3 * 240 + 40);

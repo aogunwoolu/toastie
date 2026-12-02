@@ -87,8 +87,31 @@ public partial class ThumbnailWindow : FloatingWindow
         var data = new DataObject();
         data.SetFileDropList(new StringCollection { Item.SavedTo ?? Item.File });
         if (!Item.IsVideo && Preview.Source is BitmapSource) data.SetImage(Pixels.Load(Item.File).ToBitmap());
-        // It stays after a drop: thumbnails only go when you close them.
-        DragDrop.DoDragDrop(ImageBox, data, DragDropEffects.Copy);
+
+        // Feedback: a picture follows the pointer, and the thumbnail lifts out of the stack.
+        var close = _app.Settings.CloseThumbnailAfterDrag;
+        Native.GetWindowRect(Handle, out var home);
+        var ghost = new DragGhost(Preview.Source);
+        ghost.ShowAt(ghost.Follow);
+        FadeTo(close ? 0.15 : 0.5, 100);
+        GiveFeedbackEventHandler follow = (_, ev) => { ghost.Follow(); ev.UseDefaultCursors = true; };
+        ImageBox.GiveFeedback += follow;
+        DragDropEffects result;
+        try { result = DragDrop.DoDragDrop(ImageBox, data, DragDropEffects.Copy); }
+        finally { ImageBox.GiveFeedback -= follow; }
+
+        if (result != DragDropEffects.None)
+        {
+            ghost.Drop();
+            Announcer.Say("Dropped.");
+            if (close) { Dismiss(); return; }
+            FadeTo(1, 120);
+        }
+        else
+        {
+            ghost.Return(home);
+            FadeTo(1, 180);
+        }
     }
 
     private void Image_MouseUp(object sender, MouseButtonEventArgs e)

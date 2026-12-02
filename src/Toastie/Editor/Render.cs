@@ -324,7 +324,7 @@ public sealed class Renderer
         {
             case "Colour": root.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(b.Colour)); break;
             case "Gradient" when Gradients.Find(b.Gradient) is { } g:
-                root.Background = new ImageBrush(Gradients.Render(g, (int)Math.Round(w), (int)Math.Round(h))) { Stretch = Stretch.Fill }; break;
+                root.Background = new ImageBrush(Gradients.Render(g, (int)Math.Round(w), (int)Math.Round(h), b.Grain)) { Stretch = Stretch.Fill }; break;
             case "Image" when b.ImagePath is { } path && System.IO.File.Exists(path):
                 root.Background = new ImageBrush(new BitmapImage(new Uri(path))) { Stretch = Stretch.UniformToFill }; break;
         }

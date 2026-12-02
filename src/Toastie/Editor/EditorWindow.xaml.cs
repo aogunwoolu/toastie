@@ -23,6 +23,7 @@ public partial class EditorWindow : Window
     private bool _loading;
     private bool _closingConfirmed;
     private Action? _offer;
+    private readonly System.Windows.Threading.DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(90) };
 
     public CaptureItem Item { get; }
 
@@ -51,6 +52,7 @@ public partial class EditorWindow : Window
         Select(Tool.Arrow);
         Refresh();
         Loaded += (_, _) => Canvas.Focus();
+        _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); if (FramePreview.Visibility == Visibility.Visible) ShowPreview(true); };
     }
 
     private void SizeToImage()
@@ -169,12 +171,7 @@ public partial class EditorWindow : Window
         }
     }
 
-    private static string? PickColour(string current)
-    {
-        var c = (Color)ColorConverter.ConvertFromString(current);
-        using var dlg = new System.Windows.Forms.ColorDialog { FullOpen = true, Color = System.Drawing.Color.FromArgb(c.R, c.G, c.B) };
-        return dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK ? $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}" : null;
-    }
+    private string? PickColour(string current, string title = "Choose a colour") => ColourPicker.Pick(this, current, title);
 
     private void Width_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -295,7 +292,7 @@ public partial class EditorWindow : Window
     {
         Refresh();
         Canvas.InvalidateVisual();
-        if (FramePreview.Visibility == Visibility.Visible) ShowPreview(true);
+        if (FramePreview.Visibility == Visibility.Visible) { _previewTimer.Stop(); _previewTimer.Start(); }
     }
 
     private void Refresh()
@@ -349,45 +346,55 @@ public partial class EditorWindow : Window
     // Background
 
     private void BuildBackdropPanel()
+    {        foreach (var p in new[] { 0, 16, 32, 48, 64, 96, 128 }) PaddingBox.Items.Add(new ComboBoxItem { Content = $"{p} px", Tag = (double)p });
+        foreach (var r in new[] { 0, 4, 8, 12, 16, 24 }) CornersBox.Items.Add(new ComboBoxItem { Content = $"{r} px", Tag = (double)r });
+        foreach (var a in new[] { "Auto", "16:9", "4:3", "1:1", "9:16" }) AspectBox.Items.Add(new ComboBoxItem { Content = a, Tag = a });
+        BuildBackdropSwatches(); // after the lists above, which it selects in
+    }
+
+    /// <summary>Solid colours, the gradient presets, then your own gradients (right-click one to edit or delete it).</summary>
+    private void BuildBackdropSwatches()
     {
-        void Swatch(string name, string? hex)
+        BackdropSwatches.Children.Clear();
+        RadioButton Add(string tag, string name, Brush fill, Action pick)
         {
-            var r = new RadioButton
-            {
-                Style = (Style)FindResource("Swatch"), GroupName = "Backdrop", Tag = hex ?? "Transparent", ToolTip = name,
-                Background = hex is null ? (Brush)FindResource("DotCanvas") : new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)),
-            };
+            var r = new RadioButton { Style = (Style)FindResource("Swatch"), GroupName = "Backdrop", Tag = tag, ToolTip = name, Background = fill };
             System.Windows.Automation.AutomationProperties.SetName(r, name);
             r.Checked += (_, _) =>
             {
                 if (_loading) return;
-                var b = _session.Doc.Backdrop;
                 _session.Checkpoint();
-                if (hex is null) b.Fill = "Transparent"; else { b.Fill = "Colour"; b.Colour = hex; }
+                pick();
                 OnChanged();
             };
             BackdropSwatches.Children.Add(r);
+            return r;
         }
-        Swatch("None (transparent)", null);
-        foreach (var (name, c) in Palette.Backgrounds) Swatch(name, Format.Hex(c));
-        foreach (var g in Gradients.All)
+        var b = _session.Doc.Backdrop;
+        Add("Transparent", "None (transparent)", (Brush)FindResource("DotCanvas"), () => b.Fill = "Transparent");
+        foreach (var (name, c) in Palette.Backgrounds)
         {
-            var r = new RadioButton { Style = (Style)FindResource("Swatch"), GroupName = "Backdrop", Tag = "g:" + g.Id, ToolTip = g.Name, Background = Gradients.Swatch(g) };
-            System.Windows.Automation.AutomationProperties.SetName(r, g.Name + " gradient");
-            r.Checked += (_, _) =>
-            {
-                if (_loading) return;
-                _session.Checkpoint();
-                _session.Doc.Backdrop.Fill = "Gradient";
-                _session.Doc.Backdrop.Gradient = g.Id;
-                OnChanged();
-            };
-            BackdropSwatches.Children.Add(r);
+            var hex = Format.Hex(c);
+            Add(hex, name, new SolidColorBrush(c), () => { b.Fill = "Colour"; b.Colour = hex; });
         }
+        foreach (var g in Gradients.Everything)
+        {
+            var custom = Gradients.Custom.Contains(g);
+            var r = Add("g:" + g.Id, custom ? "Your gradient. Right-click to edit or delete it." : g.Name, Gradients.Swatch(g), () => { b.Fill = "Gradient"; b.Gradient = g.Id; });
+            System.Windows.Automation.AutomationProperties.SetName(r, custom ? "Your gradient" : g.Name + " gradient");
+            if (custom) r.ContextMenu = GradientEditor.Menu(this, g, () => { BuildBackdropSwatches(); OnChanged(); });
+        }
+        LoadBackdrop();
+    }
 
-        foreach (var p in new[] { 0, 16, 32, 48, 64, 96, 128 }) PaddingBox.Items.Add(new ComboBoxItem { Content = $"{p} px", Tag = (double)p });
-        foreach (var r in new[] { 0, 4, 8, 12, 16, 24 }) CornersBox.Items.Add(new ComboBoxItem { Content = $"{r} px", Tag = (double)r });
-        foreach (var a in new[] { "Auto", "16:9", "4:3", "1:1", "9:16" }) AspectBox.Items.Add(new ComboBoxItem { Content = a, Tag = a });
+    private void BackdropGradient_Click(object sender, RoutedEventArgs e)
+    {
+        if (GradientEditor.Edit(this) is not { } g) return;
+        _session.Checkpoint();
+        _session.Doc.Backdrop.Fill = "Gradient";
+        _session.Doc.Backdrop.Gradient = g.Id;
+        BuildBackdropSwatches();
+        OnChanged();
     }
 
     private void LoadBackdrop()
@@ -406,6 +413,7 @@ public partial class EditorWindow : Window
         AspectBox.SelectedItem = AspectBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == b.Aspect) ?? AspectBox.Items[0];
         BalanceSwitch.IsChecked = b.AutoBalance;
         ShadowSwitch.IsChecked = b.Shadow;
+        GrainSwitch.IsChecked = b.Grain;
         _loading = false;
     }
 
@@ -419,13 +427,14 @@ public partial class EditorWindow : Window
         if (AspectBox.SelectedItem is ComboBoxItem a) b.Aspect = (string)a.Tag;
         b.AutoBalance = BalanceSwitch.IsChecked == true;
         b.Shadow = ShadowSwitch.IsChecked == true;
+        b.Grain = GrainSwitch.IsChecked == true;
         OnChanged();
     }
 
     private void BackdropColour_Click(object sender, RoutedEventArgs e)
     {
         var b = _session.Doc.Backdrop;
-        if (PickColour(b.Colour) is not { } hex) return;
+        if (PickColour(b.Colour, "Background colour") is not { } hex) return;
         _session.Checkpoint();
         b.Fill = "Colour";
         b.Colour = hex;

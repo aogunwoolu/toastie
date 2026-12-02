@@ -55,6 +55,7 @@ public sealed class SettingsWindow : Window
         Switch(g, "Copy to the clipboard", null, S.CopyToClipboard, v => S.CopyToClipboard = v, first: true);
         Switch(g, "Save to the captures folder", "Keeps a copy in the folder below. Everything is also kept in the history for a while.", S.SaveToFolder, v => S.SaveToFolder = v);
         Switch(g, "Show a thumbnail", "A small preview in the corner. Drag it into another app, or click it to edit.", S.ShowThumbnail, v => S.ShowThumbnail = v);
+        Switch(g, "Close the thumbnail after dragging it out", "Turn off to keep it in the corner after you drop it into another app.", S.CloseThumbnailAfterDrag, v => S.CloseThumbnailAfterDrag = v);
         Combo(g, "Thumbnail corner", new[] { ("Bottom left", (object)false), ("Bottom right", true) }, S.ThumbnailOnRight, v => S.ThumbnailOnRight = (bool)v);
         Combo(g, "Close the thumbnail after", new[] { ("Never", (object)0), ("10 s", 10), ("30 s", 30), ("1 min", 60) }, S.ThumbnailSeconds, v => S.ThumbnailSeconds = (int)v);
         Switch(g, "Open the editor straight away", null, S.OpenEditorStraightAway, v => S.OpenEditorStraightAway = v);

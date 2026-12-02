@@ -42,6 +42,36 @@ public class FloatingWindow : Window
         if (!ShowActivated) Native.AddExStyle(Handle, Native.WS_EX_NOACTIVATE);
     }
 
+    private bool _layered;
+
+    /// <summary>Window-wide opacity through Windows (no per-pixel transparency needed), 0 to 1.</summary>
+    public void SetAlpha(double alpha)
+    {
+        if (!_layered) { Native.AddExStyle(Handle, Native.WS_EX_LAYERED); _layered = true; }
+        Native.SetLayeredWindowAttributes(Handle, 0, (byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255), 2);
+    }
+
+    /// <summary>Fades the window in or out over <paramref name="ms"/> milliseconds (instantly if Windows' animations are off).</summary>
+    public void FadeTo(double alpha, double ms = 100, Action? done = null)
+    {
+        if (!SystemParameters.ClientAreaAnimation || ms <= 0) { SetAlpha(alpha); done?.Invoke(); return; }
+        var from = _alpha;
+        var started = DateTime.UtcNow;
+        var timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
+        timer.Tick += (_, _) =>
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / ms);
+            _alpha = from + (alpha - from) * (1 - Math.Pow(1 - t, 3));
+            SetAlpha(_alpha);
+            if (t < 1) return;
+            timer.Stop();
+            done?.Invoke();
+        };
+        timer.Start();
+    }
+
+    private double _alpha = 1;
+
     /// <summary>Moves the window in physical pixels, so it lands exactly where it should on any monitor.</summary>
     public void PlacePhysical(int x, int y)
     {
@@ -190,5 +220,70 @@ public sealed class Countdown : FloatingWindow
     {
         base.OnMouseLeftButtonUp(e);
         Finish(false);
+    }
+}
+
+/// <summary>
+/// The picture that follows the pointer while you drag a capture into another app. Clicks and drops pass through it
+/// to whatever is underneath. On a drop it shrinks into the target; on a cancel it flies back to where it came from.
+/// </summary>
+public sealed class DragGhost : FloatingWindow
+{
+    private const double Width0 = 180;
+
+    public DragGhost(System.Windows.Media.ImageSource? image)
+    {
+        ShowActivated = false;
+        Width = Width0;
+        SizeToContent = SizeToContent.Height;
+        var img = new Image { Source = image, Stretch = Stretch.Uniform, MaxHeight = 140 };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        Content = new Border { Padding = new Thickness(4), Child = img };
+        Title = "Dragging capture";
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        Native.AddExStyle(Handle, Native.WS_EX_TRANSPARENT | Native.WS_EX_TOOLWINDOW);
+        SetAlpha(0.88);
+    }
+
+    /// <summary>Sits just below and right of the pointer.</summary>
+    public void Follow()
+    {
+        Native.GetCursorPos(out var pt);
+        var s = Native.MonitorAt(pt.X, pt.Y).Scale;
+        PlacePhysical(pt.X + (int)(14 * s), pt.Y + (int)(14 * s));
+    }
+
+    /// <summary>Dropped: shrinks into the pointer and fades, 160 ms.</summary>
+    public void Drop() => Fly(null, 160);
+
+    /// <summary>Cancelled: flies back to <paramref name="home"/> (physical pixels), 180 ms.</summary>
+    public void Return(Native.RECT home) => Fly(home, 180);
+
+    private void Fly(Native.RECT? to, double ms)
+    {
+        Native.GetWindowRect(Handle, out var from);
+        Native.GetCursorPos(out var pt);
+        var target = to ?? new Native.RECT(pt.X, pt.Y, pt.X + 1, pt.Y + 1);
+        if (!SystemParameters.ClientAreaAnimation) { Close(); return; }
+        var started = DateTime.UtcNow;
+        var timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
+        timer.Tick += (_, _) =>
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / ms);
+            var e = 1 - Math.Pow(1 - t, 3);
+            int L(int a, int b) => (int)Math.Round(a + (b - a) * e);
+            var l = L(from.Left, target.Left);
+            var top = L(from.Top, target.Top);
+            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, l, top, Math.Max(1, L(from.Right, target.Right) - l), Math.Max(1, L(from.Bottom, target.Bottom) - top), Native.SWP_NOACTIVATE);
+            SetAlpha(0.88 * (to is null ? 1 - e : 1 - e * 0.6));
+            if (t < 1) return;
+            timer.Stop();
+            Close();
+        };
+        timer.Start();
     }
 }

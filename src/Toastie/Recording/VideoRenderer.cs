@@ -87,7 +87,7 @@ public sealed class VideoRenderer : IDisposable
         if (project.Background == "Gradient" && Gradients.Find(project.Gradient) is { } gradient)
         {
             // Drawn once at the output size and reused for every frame.
-            var px = Gradients.Render(gradient, OutWidth, OutHeight);
+            var px = Gradients.Render(gradient, OutWidth, OutHeight, project.Grain);
             var bytes = new byte[OutWidth * OutHeight * 4];
             px.CopyPixels(bytes, OutWidth * 4, 0);
             var bmp = new D.Bitmap(OutWidth, OutHeight, DI.PixelFormat.Format32bppRgb);

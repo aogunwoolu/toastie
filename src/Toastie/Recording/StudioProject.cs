@@ -36,6 +36,7 @@ public sealed class StudioProject
     /// <summary>"None", "Colour", "Gradient" or "Image".</summary>
     public string Background { get; set; } = "None";
     public string Gradient { get; set; } = "dusk";
+    public bool Grain { get; set; } = true;
     public string Colour { get; set; } = "#4C7BA8";
     public string? Image { get; set; }
     public double Padding { get; set; }
