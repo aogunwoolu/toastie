@@ -218,7 +218,7 @@ public sealed class OverlayWindow : Window
         private void Loupe(DrawingContext dc, POINT cursor)
         {
             if (_pixels is null || _backdrop is null) return;
-            const double box = 120, strip = 24;
+            const double box = 120, strip = 40;
             var count = (int)Math.Round(box / _s.LoupeZoom);
             if (count % 2 == 0) count++;
             var cell = box / count;
@@ -257,12 +257,11 @@ public sealed class OverlayWindow : Window
 
             // Readout: coordinates, the colour value and a swatch.
             var colour = _pixels.ColorAt(mx, my);
-            var y = pos.Y + box + (strip - 16) / 2;
-            dc.DrawText(Text($"{mx}, {my}", 12, Palette.Brush("Ink"), Ui), new Point(pos.X + 6, y));
-            var hex = Text(Format.Hex(colour), 12, Palette.Brush("Ink2"), Mono);
-            var hx = pos.X + box - hex.Width - 6;
-            dc.DrawText(hex, new Point(hx, y));
-            dc.DrawRectangle(new SolidColorBrush(colour), new Pen(Palette.Brush("Line"), 1), new Rect(hx - 16, pos.Y + box + 7, 10, 10));
+            // Two lines, so four-digit coordinates and the colour never collide.
+            var y = pos.Y + box + 3;
+            dc.DrawText(Text($"{mx}, {my}", 12, Palette.Brush("Ink"), Ui), new Point(pos.X + 7, y));
+            dc.DrawRectangle(new SolidColorBrush(colour), new Pen(Palette.Brush("Line"), 1), new Rect(pos.X + 7.5, y + 22.5, 10, 10));
+            dc.DrawText(Text(Format.Hex(colour), 12, Palette.Brush("Ink2"), Mono), new Point(pos.X + 23, y + 19));
         }
 
         private void HintBox(DrawingContext dc, string hint)

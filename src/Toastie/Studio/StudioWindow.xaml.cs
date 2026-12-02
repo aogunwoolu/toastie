@@ -400,7 +400,7 @@ public partial class StudioWindow : Window
         var frame = Group();
         Combo(frame, "Padding", new[] { 0, 32, 48, 64, 96, 128 }.Select(v => ($"{v} px", (object)(double)v)), _p.Padding, v => _p.Padding = (double)v, first: true);
         Combo(frame, "Corners", new[] { 0, 8, 12, 16, 24 }.Select(v => ($"{v} px", (object)(double)v)), _p.Radius, v => _p.Radius = (double)v);
-        Combo(frame, "Shape", new[] { ("Like the recording", "Source"), ("Landscape, 16:9", "16:9"), ("Square, 1:1", "1:1"), ("Vertical, 9:16", "9:16") }.Select(x => (x.Item1, (object)x.Item2)), _p.Aspect, v => _p.Aspect = (string)v);
+        Combo(frame, "Shape", new[] { ("Original", "Source"), ("Wide, 16:9", "16:9"), ("Square, 1:1", "1:1"), ("Tall, 9:16", "9:16") }.Select(x => (x.Item1, (object)x.Item2)), _p.Aspect, v => _p.Aspect = (string)v);
         Switch(frame, "Shadow", null, _p.Shadow, v => _p.Shadow = v);
 
         Section("Cursor");
@@ -493,7 +493,7 @@ public partial class StudioWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(new TextBlock { Style = (Style)FindResource("RowTitle"), Text = title, Margin = new Thickness(0, 0, 16, 0) });
-        var box = new ComboBox { Width = 140, VerticalAlignment = VerticalAlignment.Center };
+        var box = new ComboBox { Width = 150, VerticalAlignment = VerticalAlignment.Center };
         System.Windows.Automation.AutomationProperties.SetName(box, title);
         ComboBoxItem? match = null;
         foreach (var (label, value) in options)

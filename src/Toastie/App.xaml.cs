@@ -97,6 +97,7 @@ public partial class App : Application
             case "studio" when History.Recent(20).FirstOrDefault(i => i.IsVideo && i.Raw is not null) is { } rec: OpenStudio(rec); return;
             case "settings": OpenSettings(); return;
             case "bar": OpenCaptureBar(); return;
+            case "area": Dispatcher.BeginInvoke(() => _ = Do(ShortcutAction.Area), DispatcherPriority.ApplicationIdle); return;
             case "history": OpenHistory(); return;
             case "record":
                 // Records 3 seconds of part of the main screen, then saves it as MP4 and GIF. For checking the encoder.
@@ -118,7 +119,8 @@ public partial class App : Application
         }
 #endif
 
-        if (e.Args.Contains("--settings")) OpenSettings();
+        if (e.Args.FirstOrDefault(x => x.EndsWith(".toastie", StringComparison.OrdinalIgnoreCase) && File.Exists(x)) is { } project) OpenProject(project);
+        else if (e.Args.Contains("--settings")) OpenSettings();
         else if (!Settings.FirstRunDone)
         {
             // First run: show the menu once so the shortcuts are in front of you. No welcome screen.
@@ -233,6 +235,21 @@ public partial class App : Application
         var existing = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.Item == item);
         if (existing is not null) { existing.Activate(); return; }
         new EditorWindow(item).Show();
+    }
+
+    /// <summary>Opens a saved .toastie project in the editor, with its marks still editable.</summary>
+    public void OpenProject(string path)
+    {
+        try
+        {
+            var session = Session.Load(path);
+            var item = History.AddScreenshot(session.Renderer.Export(session.Doc), Path.GetFileNameWithoutExtension(path));
+            item.Project = History.PathFor(item.Id, ".toastie");
+            File.Copy(path, item.Project, overwrite: true);
+            History.Update(item);
+            OpenEditor(item);
+        }
+        catch (Exception ex) { Notice.Show("Couldn't open that project.", ex.Message); Log(ex); }
     }
 
     public void OpenStudio(CaptureItem item)

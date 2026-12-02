@@ -808,3 +808,25 @@ In UI strings, the README and release notes: seamless, seamlessly, effortless, e
 - [ ] Floating windows are excluded from capture and don't steal focus unless they take keys.
 - [ ] Strings follow section 6: sentence case, no banned words, no exclamation marks, emoji or em dashes.
 - [ ] Checked in light mode, dark mode and high contrast, at 100% and 150% scaling.
+
+---
+
+## 8. Changes since the first draft
+
+The spec says to change this file when a rule turns out to be wrong for a real screen. These are the changes made while building Toastie 0.1, and why.
+
+| Section | Was | Now | Why |
+|---|---|---|---|
+| 4.6, 4.9 | The selection gets handles when the drag ends; Enter captures | Screenshots and Copy text capture when you let go of the mouse. Recording and scrolling capture keep the handles and wait for Enter | Waiting for Enter after every screenshot is a step nobody needs; CleanShot and Snipping Tool capture on release. For a recording the area matters more and you start it once, so the adjust step stays |
+| 4.6 | Loupe readout is one 24px strip | Two lines, 40px: coordinates, then the swatch and hex value | Four-digit coordinates, the swatch and the hex value don't fit in 120px on one line |
+| 4.6 | "Freeze the screen" off gives a live overlay | The live overlay copies the screen again 15 times a second and shows that | The overlay windows are kept out of captures, so the screen under them can be read without `AllowsTransparency`, which section 1.4 rules out |
+| 3 (item 5), 4.2 | No shadows | Still none in Toastie's chrome. A shadow is an option, off by default, on content: window captures, the editor's background frame and Studio's frame | People ask for it on the picture they're making. It's their content, like the annotation colours |
+| 5.1 | Tray rows as listed | Adds "Capture a scrolling page", "Capture history", and "Bring back the last thumbnail" and "Toastie x.y is available" when they apply | Every capture mode belongs in the menu; the history and restoring a closed thumbnail need a way in |
+| 5.2 | Settings rows as listed | Adds "Save to the captures folder", "Keep history for", a Window captures group, an Uploads group, GIF width and a Text recognition row. Window and scrolling shortcuts exist but are unset by default | Each is a choice a person needs; unset shortcuts avoid claiming keys nobody asked for |
+| 5.4 | An "Options" drop-down on the capture bar | Options are icons on the bar (section 5.4 rewritten) | Requested: options visible at a glance, as in other capture toolbars |
+| 5.5 | Up to three thumbnails, with a timer option | They stay until closed, stack up to four, and follow you between monitors (section 5.5 rewritten) | Requested |
+| 5.7 | Tool letters V A R O L P T H B N M C | Adds S for the spotlight. B is one tool, blur or pixelate, chosen in the style strip. "Hide private details" and "Copy text" sit at the right of the toolbar. With Background on, the canvas shows the finished picture | The spotlight is a tool of its own; blur and pixelate do the same job |
+| 5.8 | The camera bubble is part of the recording | The camera is recorded to its own file and added when the video is made. The bubble is a preview, kept out of the recording | So Studio can change the camera's shape, size and corner afterwards, as section 2.2 promises |
+| 5.8 | The bar closes on Stop | It turns into "Saving the recording, 40%" while the video is made | Making the finished video takes a few seconds; the bar is where you're looking |
+| 6.4 | "Recording starts in 3. Esc cancels." | The tile shows the number; the caption under it reads "Recording starts soon. Esc cancels." A self-timer for screenshots doesn't take the keyboard and says "Click to cancel." | The number is already on the tile. A self-timer has to leave the keyboard with your app, or you couldn't open the menu you're timing |
+| New | | Capture history window: a dot-canvas header (70 tall, title 20 SemiBold), All, Screenshots and Recordings chips, cards 236 wide on `Surface` with radius 8, and a footer of keyboard hints in 12 `Ink2` | The history needed a screen; it borrows Brisket's shelf cards and footer |
