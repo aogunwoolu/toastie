@@ -96,6 +96,14 @@ public partial class App : Application
             case "editor" when History.Recent(20).FirstOrDefault(i => !i.IsVideo) is { } shot: OpenEditor(shot); return;
             case "studio" when History.Recent(20).FirstOrDefault(i => i.IsVideo && i.Raw is not null) is { } rec: OpenStudio(rec); return;
             case "settings": OpenSettings(); return;
+            case "gradients":
+                // Writes every gradient background to one sheet, for checking them by eye.
+                var sheet = new Pixels(3 * 400 + 40, 3 * 240 + 40);
+                for (var i = 0; i < Gradients.All.Length; i++)
+                    sheet.Paste(Pixels.From(Gradients.Render(Gradients.All[i], 390, 230)), 10 + i % 3 * 410, 10 + i / 3 * 250);
+                Pixels.Save(sheet.ToBitmap(), Path.Combine(Settings.Folder, "gradients.png"), "PNG");
+                Shutdown();
+                return;
             case "bar": OpenCaptureBar(); return;
             case "area": Dispatcher.BeginInvoke(() => _ = Do(ShortcutAction.Area), DispatcherPriority.ApplicationIdle); return;
             case "history": OpenHistory(); return;

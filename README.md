@@ -49,7 +49,7 @@ Arrows (straight, curved, two-ended and tapered), rectangles, ellipses, lines, a
 Each tool takes a single letter (**A** arrow, **T** text, **B** blur and so on) and remembers the colour and size you last used with it. Everything stays editable: select a mark to move it, resize it or change its colour.
 
 - **Hide private details** finds email addresses, card numbers, IP addresses and API keys with on-device text recognition, and offers to pixelate them. It never hides anything without asking.
-- **Background** wraps the picture in padding and rounded corners on a colour or image, at a ratio such as 16:9 or 1:1, for docs and posts. **Balance** leaves more room on the lighter side so it looks centred.
+- **Background** wraps the picture in padding and rounded corners on a colour, a gradient or an image, at a ratio such as 16:9 or 1:1, for docs and posts. **Balance** leaves more room on the lighter side so it looks centred.
 - Drag more images onto the canvas to combine captures.
 - **Save a copy** can save a `.toastie` project, which keeps the marks editable when you open it again.
 
@@ -67,7 +67,7 @@ Opens a recording to trim and edit it.
 
 - **I** and **O** set where it starts and ends. **S** splits at the playhead; select a part and press **Delete** to cut it, or again to put it back.
 - **Z** adds a zoom. Or turn on **Zoom on clicks** and Toastie zooms in around your clicks, following the pointer.
-- Put the recording on a background with padding, rounded corners and a shadow, as landscape, square or vertical video.
+- Put the recording on a colour, one of nine gradients or an image, with padding, rounded corners and a shadow, as landscape, square or vertical video.
 - Change the pointer's size, smooth its movement, show clicks, and add a short trail when it moves fast.
 - Move or resize the camera, make it round or square, or hide it.
 - Turn the system sound and the microphone up or down separately.

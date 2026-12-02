@@ -370,6 +370,20 @@ public partial class EditorWindow : Window
         }
         Swatch("None (transparent)", null);
         foreach (var (name, c) in Palette.Backgrounds) Swatch(name, Format.Hex(c));
+        foreach (var g in Gradients.All)
+        {
+            var r = new RadioButton { Style = (Style)FindResource("Swatch"), GroupName = "Backdrop", Tag = "g:" + g.Id, ToolTip = g.Name, Background = Gradients.Swatch(g) };
+            System.Windows.Automation.AutomationProperties.SetName(r, g.Name + " gradient");
+            r.Checked += (_, _) =>
+            {
+                if (_loading) return;
+                _session.Checkpoint();
+                _session.Doc.Backdrop.Fill = "Gradient";
+                _session.Doc.Backdrop.Gradient = g.Id;
+                OnChanged();
+            };
+            BackdropSwatches.Children.Add(r);
+        }
 
         foreach (var p in new[] { 0, 16, 32, 48, 64, 96, 128 }) PaddingBox.Items.Add(new ComboBoxItem { Content = $"{p} px", Tag = (double)p });
         foreach (var r in new[] { 0, 4, 8, 12, 16, 24 }) CornersBox.Items.Add(new ComboBoxItem { Content = $"{r} px", Tag = (double)r });
@@ -381,7 +395,12 @@ public partial class EditorWindow : Window
         _loading = true;
         var b = _session.Doc.Backdrop;
         foreach (RadioButton r in BackdropSwatches.Children)
-            r.IsChecked = b.Fill == "Transparent" ? (string)r.Tag == "Transparent" : b.Fill == "Colour" && string.Equals((string)r.Tag, b.Colour, StringComparison.OrdinalIgnoreCase);
+            r.IsChecked = b.Fill switch
+            {
+                "Transparent" => (string)r.Tag == "Transparent",
+                "Gradient" => (string)r.Tag == "g:" + b.Gradient,
+                _ => b.Fill == "Colour" && string.Equals((string)r.Tag, b.Colour, StringComparison.OrdinalIgnoreCase),
+            };
         PaddingBox.SelectedItem = PaddingBox.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs((double)i.Tag - b.Padding)).First();
         CornersBox.SelectedItem = CornersBox.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs((double)i.Tag - b.Radius)).First();
         AspectBox.SelectedItem = AspectBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == b.Aspect) ?? AspectBox.Items[0];

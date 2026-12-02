@@ -376,6 +376,24 @@ public partial class StudioWindow : Window
         }
         Swatch("None", null);
         foreach (var (name, c) in Palette.Backgrounds) Swatch(name, Format.Hex(c));
+        foreach (var gr in Gradients.All)
+        {
+            var r = new RadioButton
+            {
+                Style = (Style)FindResource("Swatch"), GroupName = "StudioBg", ToolTip = gr.Name, Background = Gradients.Swatch(gr),
+                IsChecked = _p.Background == "Gradient" && _p.Gradient == gr.Id,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(r, gr.Name + " gradient");
+            r.Click += (_, _) => Edit(() =>
+            {
+                _p.Background = "Gradient";
+                _p.Gradient = gr.Id;
+                if (_p.Padding == 0) _p.Padding = 64;
+                if (_p.Radius == 0) _p.Radius = 12;
+                BuildInspector();
+            });
+            swatches.Children.Add(r);
+        }
         bg.Children.Add(swatches);
         var bgButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 12) };
         var colour = new Button { Style = (Style)FindResource("Quiet"), Content = "Colour" };

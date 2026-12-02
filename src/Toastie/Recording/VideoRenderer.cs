@@ -84,7 +84,19 @@ public sealed class VideoRenderer : IDisposable
         foreach (var (id, s) in info.Shapes) _shapes[id] = Shape(s);
 
         _zooms = project.Zooms.Count > 0 ? project.Zooms : project.ZoomOnClicks ? StudioProject.ZoomsFromClicks(info, project.ZoomLevel) : new();
-        if (project.Background == "Image" && project.Image is { } img && System.IO.File.Exists(img))
+        if (project.Background == "Gradient" && Gradients.Find(project.Gradient) is { } gradient)
+        {
+            // Drawn once at the output size and reused for every frame.
+            var px = Gradients.Render(gradient, OutWidth, OutHeight);
+            var bytes = new byte[OutWidth * OutHeight * 4];
+            px.CopyPixels(bytes, OutWidth * 4, 0);
+            var bmp = new D.Bitmap(OutWidth, OutHeight, DI.PixelFormat.Format32bppRgb);
+            var data = bmp.LockBits(new D.Rectangle(0, 0, OutWidth, OutHeight), DI.ImageLockMode.WriteOnly, DI.PixelFormat.Format32bppRgb);
+            for (var y = 0; y < OutHeight; y++) Marshal.Copy(bytes, y * OutWidth * 4, data.Scan0 + y * data.Stride, OutWidth * 4);
+            bmp.UnlockBits(data);
+            _bgImage = bmp;
+        }
+        else if (project.Background == "Image" && project.Image is { } img && System.IO.File.Exists(img))
         {
             try { _bgImage = D.Image.FromFile(img); } catch { }
         }
@@ -228,7 +240,7 @@ public sealed class VideoRenderer : IDisposable
             switch (_p.Background)
             {
                 case "Colour": using (var b = new D.SolidBrush(D.ColorTranslator.FromHtml(_p.Colour))) g.FillRectangle(b, full); break;
-                case "Image" when _bgImage is not null: DrawCover(g, _bgImage, full); break;
+                case "Image" or "Gradient" when _bgImage is not null: DrawCover(g, _bgImage, full); break;
                 default: g.Clear(D.Color.Black); break;
             }
 

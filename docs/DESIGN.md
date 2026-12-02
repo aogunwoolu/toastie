@@ -199,7 +199,7 @@ These are the marks of UI and copy produced from defaults, collected from [23-30
 
 | # | Banned | Toastie does instead |
 |---|---|---|
-| 1 | Purple or indigo to blue gradients (the "default" `#667eea` to `#764ba2`, Tailwind `indigo-500` to `purple-600`), and gradients on buttons, headings or backgrounds generally | No gradients in chrome. The only gradients are the greyscale `CanvasFade` and `ShelfFade` vignettes over the dot grid. Studio's background presets are solids (section 4.2) |
+| 1 | Purple or indigo to blue gradients (the "default" `#667eea` to `#764ba2`, Tailwind `indigo-500` to `purple-600`), and gradients on buttons, headings or backgrounds generally | No gradients in chrome. The only gradients in Toastie's own windows are the greyscale `CanvasFade` and `ShelfFade` vignettes over the dot grid. Gradient backgrounds exist only as content, behind a screenshot or recording (section 4.2), and none of them is purple to blue |
 | 2 | Glassmorphism everywhere: frosted blur panels, `backdrop-filter`, Acrylic and Mica on every surface | Opaque `Surface` and `Paper`. The capture scrim is a flat 45% black with no blur |
 | 3 | Emoji in UI labels, headings, notifications or as icons | Segoe Fluent Icons glyphs, or words. No emoji in any string, including the README |
 | 4 | Sparkle icons and "AI magic" badges on automatic features | Name what the feature does: "Hide private details", "Copy text from the screen". No sparkle glyph, no "magic", no "smart", no "AI" badge |
@@ -278,7 +278,9 @@ Why 45%: over a white page it gives `#8C8C8C`, against which the white selection
 
 Red, green and blue were picked from the middle of the luminance range so the default reads on light and dark screenshots alike (at least 4.2:1 against both white and black). There is no purple and nothing neon. "Custom" opens the Windows colour dialog. Swatches are 20px circles with a 1px `Line` ring; the chosen one gets a 2px `Ink` ring outside it. Red is the same hex as `Record`, so Toastie has one red.
 
-**Studio backgrounds.** Studio can put a recording on a background. Presets are: None, `Paper`, `Ink`, and Brisket's six pinboard colours as flat solids (`#8A8A8A`, `#C0563F`, `#C9933A`, `#5E8F5A`, `#4C7BA8`, `#8A64A8`), plus "Image" and "Colour". There are no gradient presets.
+**Backgrounds (editor and Studio).** A screenshot or recording can sit on a background. Presets are: None, `Paper`, `Ink`, Brisket's six pinboard colours as flat solids (`#8A8A8A`, `#C0563F`, `#C9933A`, `#5E8F5A`, `#4C7BA8`, `#8A64A8`), nine gradients, plus "Image" and "Colour".
+
+The gradients (`Gradients.cs`) are Dusk, Sea glass, Ember, Moss, Sand, Peach, Slate, Citrus and Graphite. Each is two or three colours from one family or a warm and cool pair, eased between stops, with a soft light from the top left (22%), a little shade bottom right (18%) and a fixed grain of ±5 levels. The grain is the same in every frame, so it doesn't flicker, and it stops banding when a video or GIF is compressed. They are swatches like the solids, never a button, border or panel fill. No purple-to-blue or indigo pairs (section 3, item 1).
 
 ### 4.3 Type
 
@@ -829,4 +831,5 @@ The spec says to change this file when a rule turns out to be wrong for a real s
 | 5.8 | The camera bubble is part of the recording | The camera is recorded to its own file and added when the video is made. The bubble is a preview, kept out of the recording | So Studio can change the camera's shape, size and corner afterwards, as section 2.2 promises |
 | 5.8 | The bar closes on Stop | It turns into "Saving the recording, 40%" while the video is made | Making the finished video takes a few seconds; the bar is where you're looking |
 | 6.4 | "Recording starts in 3. Esc cancels." | The tile shows the number; the caption under it reads "Recording starts soon. Esc cancels." A self-timer for screenshots doesn't take the keyboard and says "Click to cancel." | The number is already on the tile. A self-timer has to leave the keyboard with your app, or you couldn't open the menu you're timing |
+| 3 (item 1), 4.2 | Background presets are solids only | Nine gradient backgrounds as well, in the editor and Studio | Requested. They are content, like annotation colours, so the chrome stays monochrome. Section 4.2 sets what they may look like |
 | New | | Capture history window: a dot-canvas header (70 tall, title 20 SemiBold), All, Screenshots and Recordings chips, cards 236 wide on `Surface` with radius 8, and a footer of keyboard hints in 12 `Ink2` | The history needed a screen; it borrows Brisket's shelf cards and footer |

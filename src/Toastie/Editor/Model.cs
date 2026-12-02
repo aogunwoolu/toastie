@@ -182,8 +182,9 @@ public sealed class ImageLayer : Shape
 public sealed class Backdrop
 {
     public bool On { get; set; }
-    /// <summary>"Transparent", "Colour", "Image".</summary>
+    /// <summary>"Transparent", "Colour", "Gradient", "Image".</summary>
     public string Fill { get; set; } = "Colour";
+    public string Gradient { get; set; } = "dusk";
     public string Colour { get; set; } = "#4C7BA8";
     public string? ImagePath { get; set; }
     public double Padding { get; set; } = 64;
