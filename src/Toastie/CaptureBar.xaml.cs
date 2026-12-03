@@ -186,7 +186,12 @@ public partial class CaptureBar : FloatingWindow
     private void Choose(ToggleButton under, IEnumerable<(string Label, bool On, Action Pick)> items, string? heading = null)
     {
         Refresh(); // undo the toggle the click just made; the menu decides
-        var menu = new ContextMenu { PlacementTarget = under, Placement = PlacementMode.Bottom, VerticalOffset = 4 };
+        // The menu inherits fonts from its placement target, whose glyph font has no letters; give it the UI font back.
+        var menu = new ContextMenu
+        {
+            PlacementTarget = under, Placement = PlacementMode.Bottom, VerticalOffset = 4,
+            FontFamily = SystemFonts.MessageFontFamily, FontSize = SystemFonts.MessageFontSize,
+        };
         if (heading is not null) menu.Items.Add(new MenuItem { Header = heading, IsEnabled = false });
         foreach (var (label, on, pick) in items)
         {
