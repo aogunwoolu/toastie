@@ -21,6 +21,11 @@
     <NoWarn>$(NoWarn);WPF0001;CA1416</NoWarn>
   </PropertyGroup>
 
+  <!-- Microsoft Store build: dotnet publish -p:StoreBuild=true, then packaging/store/make-msix.ps1. See StorePackage.cs. -->
+  <PropertyGroup Condition="'$(StoreBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);STORE</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />

@@ -450,7 +450,8 @@ public partial class App : Application
 
     private async Task CheckForUpdates()
     {
-        if (!Settings.CheckForUpdates || (DateTime.Now - Settings.LastUpdateCheck).TotalHours < 23) return;
+        // The Store keeps its copy up to date.
+        if (StorePackage.IsStoreBuild || !Settings.CheckForUpdates || (DateTime.Now - Settings.LastUpdateCheck).TotalHours < 23) return;
         // Buffet is keeping Toastie up to date, so there's nothing for Toastie to say about it.
         if (UpdateChecker.BuffetKeepsUpdated()) { Update = null; return; }
         Settings.LastUpdateCheck = DateTime.Now;

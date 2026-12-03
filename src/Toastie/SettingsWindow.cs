@@ -116,7 +116,8 @@ public sealed class SettingsWindow : Window
         // General
         g = Section("General");
         Switch(g, "Start with Windows", null, S.StartWithWindows, v => S.StartWithWindows = v, first: true);
-        Switch(g, "Check for updates", "Once a day, ask GitHub if there's a newer version. Nothing else is sent.", S.CheckForUpdates, v => S.CheckForUpdates = v);
+        if (!StorePackage.IsStoreBuild)
+            Switch(g, "Check for updates", "Once a day, ask GitHub if there's a newer version. Nothing else is sent.", S.CheckForUpdates, v => S.CheckForUpdates = v);
         var ocr = TextReader.Languages().ToList();
         Row(g, "Text recognition", Text(ocr.Count > 0
             ? $"Reads {string.Join(", ", ocr)}. Add languages in Windows Settings, Time and language, Language."

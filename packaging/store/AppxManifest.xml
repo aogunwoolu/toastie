@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package. make-msix.ps1 fills in the {Tokens}; the identity values come from Partner Center. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop desktop6 rescap">
+
+  <Identity Name="{IdentityName}" Publisher="{Publisher}" Version="{Version}" ProcessorArchitecture="{Arch}" />
+
+  <Properties>
+    <DisplayName>Toastie</DisplayName>
+    <PublisherDisplayName>{PublisherDisplayName}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <!-- Captures, history and settings stay where the GitHub build keeps them, so Explorer and other apps can open
+         them (history cards are dragged into other apps). Needs the unvirtualizedResources capability below. -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Toastie" Executable="Toastie.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Toastie" Description="Screenshots and screen recording"
+        BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- Toastie.exe on the PATH, at a path that survives updates: Brisket opens pictures in Toastie's editor through it. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="Toastie.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="Toastie.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+        <!-- Start with Windows. The app turns it on at first run unless that setting is off (StorePackage.cs). -->
+        <desktop:Extension Category="windows.startupTask" Executable="Toastie.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="ToastieStartup" Enabled="false" DisplayName="Toastie" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+    <!-- Recordings can include the microphone and the camera. -->
+    <DeviceCapability Name="microphone" />
+    <DeviceCapability Name="webcam" />
+  </Capabilities>
+</Package>
