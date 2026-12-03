@@ -58,14 +58,29 @@ public partial class App : Application
         if (Environment.GetEnvironmentVariable("TOASTIE_DATA") is { Length: > 0 } data) instance += ".Test." + data.GetHashCode().ToString("X");
 #endif
         _instanceMutex = new Mutex(true, instance, out var first);
+        var editImage = ImageToEdit(e.Args);
         if (!first)
         {
-            try { EventWaitHandle.OpenExisting(e.Args.Contains("--settings") ? SettingsEventName : BarEventName).Set(); } catch { }
+            try
+            {
+                if (editImage is not null)
+                {
+                    // Hand the picture to the copy that's already running, and let it come to the front.
+                    Directory.CreateDirectory(InboxFolder);
+                    File.WriteAllText(Path.Combine(InboxFolder, Guid.NewGuid().ToString("N") + ".txt"), editImage);
+                    Native.AllowSetForegroundWindow(-1);
+                    EventWaitHandle.OpenExisting(EditEventName).Set();
+                }
+                else EventWaitHandle.OpenExisting(e.Args.Contains("--settings") ? SettingsEventName : BarEventName).Set();
+            }
+            catch { }
             Shutdown();
             return;
         }
         Listen(BarEventName, () => OpenCaptureBar());
         Listen(SettingsEventName, OpenSettings);
+        // Brisket (or anything else) runs "Toastie.exe --edit picture.png" to open a picture in the editor.
+        Listen(EditEventName, OpenInbox);
         // Buffet sets this to restart Toastie after an update, or before removing it.
         Listen(QuitEventName, () => _ = QuitAfterRecording());
 
@@ -182,6 +197,7 @@ public partial class App : Application
 #endif
 
         if (e.Args.FirstOrDefault(x => x.EndsWith(".toastie", StringComparison.OrdinalIgnoreCase) && File.Exists(x)) is { } project) OpenProject(project);
+        else if (editImage is not null) OpenImage(editImage);
         else if (e.Args.Contains("--settings")) OpenSettings();
         else if (!Settings.FirstRunDone)
         {
@@ -312,6 +328,49 @@ public partial class App : Application
             OpenEditor(item);
         }
         catch (Exception ex) { Notice.Show("Couldn't open that project.", ex.Message); Log(ex); }
+    }
+
+    private const string EditEventName = @"Local\Toastie.Edit";
+    private static string InboxFolder => Path.Combine(Settings.Folder, "inbox");
+
+    /// <summary>The picture named by "--edit path" on the command line, if there is one and it exists.</summary>
+    private static string? ImageToEdit(string[] args)
+    {
+        var i = Array.FindIndex(args, a => a.Equals("--edit", StringComparison.OrdinalIgnoreCase));
+        return i >= 0 && i + 1 < args.Length && File.Exists(args[i + 1]) ? Path.GetFullPath(args[i + 1]) : null;
+    }
+
+    /// <summary>Opens each picture another Toastie process left in the inbox.</summary>
+    private void OpenInbox()
+    {
+        try
+        {
+            if (!Directory.Exists(InboxFolder)) return;
+            foreach (var note in Directory.GetFiles(InboxFolder, "*.txt"))
+            {
+                string path;
+                try { path = File.ReadAllText(note).Trim(); File.Delete(note); }
+                catch { continue; }
+                if (File.Exists(path)) OpenImage(path);
+            }
+        }
+        catch (Exception ex) { Log(ex); }
+    }
+
+    /// <summary>Adds a picture from outside Toastie to the history and opens it in the editor.</summary>
+    public void OpenImage(string path)
+    {
+        try
+        {
+            var item = History.AddScreenshot(Pixels.Load(path).ToBitmap(), Path.GetFileNameWithoutExtension(path));
+            OpenEditor(item);
+            if (Windows.OfType<EditorWindow>().FirstOrDefault(w => w.Item == item) is { } editor)
+            {
+                if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
+                editor.Activate();
+            }
+        }
+        catch (Exception ex) { Notice.Show("Couldn't open that picture.", ex.Message); Log(ex); }
     }
 
     public void OpenStudio(CaptureItem item)
