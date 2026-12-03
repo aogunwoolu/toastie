@@ -258,7 +258,7 @@ public sealed class DragGhost : FloatingWindow
     }
 
     /// <summary>Dropped: shrinks into the pointer and fades, 160 ms.</summary>
-    public void Drop() => Fly(null, 160);
+    public void Dropped() => Fly(null, 160);
 
     /// <summary>Cancelled: flies back to <paramref name="home"/> (physical pixels), 180 ms.</summary>
     public void Return(Native.RECT home) => Fly(home, 180);

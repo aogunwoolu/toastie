@@ -102,7 +102,7 @@ public partial class ThumbnailWindow : FloatingWindow
 
         if (result != DragDropEffects.None)
         {
-            ghost.Drop();
+            ghost.Dropped();
             Announcer.Say("Dropped.");
             if (close) { Dismiss(); return; }
             FadeTo(1, 120);
