@@ -22,6 +22,7 @@ public partial class App : Application
     private const string InstanceMutexName = @"Local\Toastie.SingleInstance";
     private const string BarEventName = @"Local\Toastie.CaptureBar";
     private const string SettingsEventName = @"Local\Toastie.Settings";
+    private const string QuitEventName = @"Local\Toastie.Quit";
 
     private Mutex? _instanceMutex;
     private Forms.NotifyIcon? _tray;
@@ -65,6 +66,8 @@ public partial class App : Application
         }
         Listen(BarEventName, () => OpenCaptureBar());
         Listen(SettingsEventName, OpenSettings);
+        // Buffet sets this to restart Toastie after an update, or before removing it.
+        Listen(QuitEventName, () => _ = QuitAfterRecording());
 
         Settings = Settings.Load();
         History = new History();
@@ -96,6 +99,15 @@ public partial class App : Application
             case "editor" when History.Recent(20).FirstOrDefault(i => !i.IsVideo) is { } shot: OpenEditor(shot); return;
             case "studio" when History.Recent(20).FirstOrDefault(i => i.IsVideo && i.Raw is not null) is { } rec: OpenStudio(rec); return;
             case "settings": OpenSettings(); return;
+            case "import":
+                // Adds the pictures in TOASTIE_IMPORT (separated by ;) to the history, for demo data.
+                foreach (var file in (Environment.GetEnvironmentVariable("TOASTIE_IMPORT") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    History.AddScreenshot(Pixels.Load(file).ToBitmap(), Path.GetFileNameWithoutExtension(file));
+                Shutdown();
+                return;
+            case "thumbs":
+                Dispatcher.BeginInvoke(() => { foreach (var i in History.Recent(3).Reverse()) Thumbnails.Add(i); }, DispatcherPriority.ApplicationIdle);
+                return;
             case "colour": Dispatcher.BeginInvoke(() => { ColourPicker.Pick(null, "#4C7BA8"); Shutdown(); }, DispatcherPriority.ApplicationIdle); return;
             case "gradient-editor": Dispatcher.BeginInvoke(() => { GradientEditor.Edit(null); Shutdown(); }, DispatcherPriority.ApplicationIdle); return;
             case "editor-narrow" when History.Recent(20).FirstOrDefault(i => !i.IsVideo) is { } small:
@@ -153,7 +165,8 @@ public partial class App : Application
                 Settings.RecordCountdown = 0;
                 Dispatcher.BeginInvoke(async () =>
                 {
-                    var area = new Native.RECT(100, 100, 900, 700);
+                    var main = Native.Monitors().First(x => x.Primary).Bounds;
+                    var area = new Native.RECT(main.Left + main.Width / 2 - 480, main.Top + main.Height / 2 - 300, main.Left + main.Width / 2 + 480, main.Top + main.Height / 2 + 300);
                     foreach (var gif in new[] { false, true })
                     {
                         await StartRecording(new Selection(area, IntPtr.Zero, "", null, false), gif);
@@ -362,6 +375,8 @@ public partial class App : Application
     private async Task CheckForUpdates()
     {
         if (!Settings.CheckForUpdates || (DateTime.Now - Settings.LastUpdateCheck).TotalHours < 23) return;
+        // Buffet is keeping Toastie up to date, so there's nothing for Toastie to say about it.
+        if (UpdateChecker.BuffetKeepsUpdated()) { Update = null; return; }
         Settings.LastUpdateCheck = DateTime.Now;
         Settings.Save();
         Update = await UpdateChecker.CheckAsync();
@@ -420,6 +435,13 @@ public partial class App : Application
     public void CloseFlyout() => _flyout?.Close();
 
     // Quitting and memory
+
+    /// <summary>Quitting when asked by another app: a recording in progress is stopped and saved, not thrown away.</summary>
+    private async Task QuitAfterRecording()
+    {
+        if (Recording is { } r) await r.Stop();
+        Quit();
+    }
 
     public void Quit()
     {

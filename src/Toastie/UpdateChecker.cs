@@ -40,5 +40,22 @@ public static class UpdateChecker
         return null;
     }
 
+    /// <summary>
+    /// True when Buffet is installed and checking for Toastie's updates. Buffet writes its own path under
+    /// HKCU\Software\Buffet\Updates, named after the app, and removes it when it stops checking or is removed.
+    /// </summary>
+    public static bool BuffetKeepsUpdated()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Buffet\Updates");
+            return key?.GetValue("Toastie") is string buffet && System.IO.File.Exists(buffet);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static Version Normalise(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 }
