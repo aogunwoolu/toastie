@@ -16,7 +16,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyTitle>Toastie</AssemblyTitle>
     <Product>Toastie</Product>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <!-- WPF's Fluent (Windows 11) theme is still flagged as experimental. -->
     <NoWarn>$(NoWarn);WPF0001;CA1416</NoWarn>
   </PropertyGroup>
