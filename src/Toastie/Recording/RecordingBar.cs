@@ -47,10 +47,10 @@ public sealed class RecordingBar : FloatingWindow
 
         _controls = new StackPanel { Orientation = Orientation.Horizontal };
         _controls.Children.Add(Divider());
-        _pause = Icon("", "Pause", null, () => _r.TogglePause());
+        _pause = IconFor("", "Pause", null, () => _r.TogglePause());
         _controls.Children.Add(_pause);
-        _controls.Children.Add(Icon("", "Restart", null, () => _ = _r.Restart()));
-        _controls.Children.Add(Icon("", "Delete", null, AskDelete));
+        _controls.Children.Add(IconFor("", "Restart", null, () => _ = _r.Restart()));
+        _controls.Children.Add(IconFor("", "Delete", null, AskDelete));
         _mic = Toggle("", "Microphone", () => _r.ToggleMic());
         _cam = Toggle("", "Camera", () => _r.ToggleCamera());
         if (_r.HasMic || _r.HasCamera) _controls.Children.Add(Divider());
@@ -89,7 +89,7 @@ public sealed class RecordingBar : FloatingWindow
 
     private Rectangle Divider() => new() { Style = (Style)Application.Current.FindResource("BarDivider") };
 
-    private Button Icon(string glyph, string name, string? key, Action action)
+    private Button IconFor(string glyph, string name, string? key, Action action)
     {
         var b = new Button { Content = glyph, Style = (Style)Application.Current.FindResource("IconButton"), ToolTip = key is null ? name : $"{name} ({key})" };
         System.Windows.Automation.AutomationProperties.SetName(b, name);

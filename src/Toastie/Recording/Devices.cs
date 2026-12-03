@@ -35,7 +35,7 @@ public static class Devices
                 {
                     var link = a.GetAllocatedString(CaptureDeviceAttributeKeys.SourceTypeVidcapSymbolicLink);
                     var name = a.GetAllocatedString(CaptureDeviceAttributeKeys.FriendlyName);
-                    list.Add(new Device(link, name));
+                    if (link is not null) list.Add(new Device(link, name ?? "Camera"));
                 }
             }
             return list;

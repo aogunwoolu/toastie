@@ -100,9 +100,9 @@ public partial class EditorWindow : Window
         CommitText();
         ShowPreview(false);
         Canvas.Tool = t;
-        Canvas.Style = StyleFor(t);
+        Canvas.ToolStyle = StyleFor(t);
         if (t != Tool.Select) Canvas.Select(null);
-        ShowStrip(t, Canvas.Style);
+        ShowStrip(t, Canvas.ToolStyle);
         Canvas.InvalidateVisual();
         Canvas.Focus();
     }
@@ -156,7 +156,7 @@ public partial class EditorWindow : Window
 
     private void SetColour(string hex)
     {
-        Canvas.Style.Colour = hex;
+        Canvas.ToolStyle.Colour = hex;
         Canvas.Restyle(s => s.Colour = hex);
         if (_editing is not null) { _editing.Colour = hex; StyleTextEditor(); }
         _app.Settings.Save();
@@ -164,7 +164,7 @@ public partial class EditorWindow : Window
 
     private void CustomColour_Click(object sender, RoutedEventArgs e)
     {
-        if (PickColour(Canvas.Style.Colour) is { } hex)
+        if (PickColour(Canvas.ToolStyle.Colour) is { } hex)
         {
             foreach (RadioButton s in Swatches.Children) s.IsChecked = false;
             SetColour(hex);
@@ -177,7 +177,7 @@ public partial class EditorWindow : Window
     {
         if (_loading || WidthBox.SelectedItem is not ComboBoxItem i) return;
         var w = (double)i.Tag;
-        Canvas.Style.Width = w;
+        Canvas.ToolStyle.Width = w;
         Canvas.Restyle(s => s.Width = w);
         _app.Settings.Save();
     }
@@ -186,7 +186,7 @@ public partial class EditorWindow : Window
     {
         if (_loading || SizeBox.SelectedItem is not ComboBoxItem i) return;
         var size = (double)i.Tag;
-        Canvas.Style.FontSize = size;
+        Canvas.ToolStyle.FontSize = size;
         Canvas.Restyle(s => { if (s is TextShape t) t.Size = size; });
         if (_editing is not null) { _editing.Size = size; StyleTextEditor(); }
         _app.Settings.Save();
@@ -196,7 +196,7 @@ public partial class EditorWindow : Window
     {
         if (_loading || VariantBox.SelectedIndex < 0) return;
         var v = VariantBox.SelectedIndex;
-        Canvas.Style.Variant = v;
+        Canvas.ToolStyle.Variant = v;
         Canvas.Restyle(s => s.Variant = v);
         if (_editing is not null) { _editing.Variant = v; StyleTextEditor(); }
         _app.Settings.Save();
@@ -219,7 +219,7 @@ public partial class EditorWindow : Window
                 _ => Tool.Select,
             };
             ShowStrip(t, new ToolStyle { Colour = s.Colour, Width = s.Width, Variant = s.Variant, FontSize = (s as TextShape)?.Size ?? 20 });
-            Canvas.Style = new ToolStyle { Colour = s.Colour, Width = s.Width, Variant = s.Variant, FontSize = (s as TextShape)?.Size ?? 20 };
+            Canvas.ToolStyle = new ToolStyle { Colour = s.Colour, Width = s.Width, Variant = s.Variant, FontSize = (s as TextShape)?.Size ?? 20 };
         }
         Refresh();
     }

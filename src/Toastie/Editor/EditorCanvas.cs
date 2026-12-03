@@ -15,7 +15,7 @@ public sealed class EditorCanvas : FrameworkElement
 {
     public Session Session { get; set; } = null!;
     public Tool Tool { get; set; } = Tool.Arrow;
-    public ToolStyle Style { get; set; } = new();
+    public ToolStyle ToolStyle { get; set; } = new();
     public double? Zoom { get; private set; } // null fits the window
     public Shape? Selected { get; private set; }
     public Rect? PendingCrop { get; private set; }
@@ -235,7 +235,7 @@ public sealed class EditorCanvas : FrameworkElement
             var existing = HitTest(p) as TextShape;
             if (existing is not null) { Select(existing); EditText?.Invoke(existing); ReleaseMouseCapture(); return; }
             Session.Checkpoint();
-            var t = new TextShape { At = p, Colour = Style.Colour, Size = Style.FontSize, Variant = Style.Variant };
+            var t = new TextShape { At = p, Colour = ToolStyle.Colour, Size = ToolStyle.FontSize, Variant = ToolStyle.Variant };
             Doc.Shapes.Add(t);
             Select(t);
             ReleaseMouseCapture();
@@ -247,7 +247,7 @@ public sealed class EditorCanvas : FrameworkElement
         if (Tool == Tool.Counter)
         {
             Session.Checkpoint();
-            var n = new CounterShape { Centre = p, Colour = Style.Colour, Width = Style.Width, Number = Doc.NextCounter() };
+            var n = new CounterShape { Centre = p, Colour = ToolStyle.Colour, Width = ToolStyle.Width, Number = Doc.NextCounter() };
             Doc.Shapes.Add(n);
             Select(n);
             Changed?.Invoke();
@@ -269,9 +269,9 @@ public sealed class EditorCanvas : FrameworkElement
         };
         if (_drawing is not null)
         {
-            _drawing.Colour = Tool == Tool.Highlight && Style.Colour == "#E5372B" ? "#F5C400" : Style.Colour;
-            _drawing.Width = Style.Width;
-            _drawing.Variant = Style.Variant;
+            _drawing.Colour = Tool == Tool.Highlight && ToolStyle.Colour == "#E5372B" ? "#F5C400" : ToolStyle.Colour;
+            _drawing.Width = ToolStyle.Width;
+            _drawing.Variant = ToolStyle.Variant;
         }
     }
 

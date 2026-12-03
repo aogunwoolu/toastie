@@ -52,10 +52,10 @@ public sealed class PinWindow : FloatingWindow
 
         // Hover bar, top right. Its actions are also on keys and the right-click menu.
         var bar = new StackPanel { Orientation = Orientation.Horizontal };
-        bar.Children.Add(Icon("", "Copy", "Ctrl+C", Copy));
-        bar.Children.Add(Icon("", "Edit", "E", Edit));
-        bar.Children.Add(Icon("", "Lock so clicks pass through", "L", Lock));
-        bar.Children.Add(Icon("", "Close", "Esc", Close));
+        bar.Children.Add(IconFor("", "Copy", "Ctrl+C", Copy));
+        bar.Children.Add(IconFor("", "Edit", "E", Edit));
+        bar.Children.Add(IconFor("", "Lock so clicks pass through", "L", Lock));
+        bar.Children.Add(IconFor("", "Close", "Esc", Close));
         _bar = new Border
         {
             Child = bar, Padding = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
@@ -80,7 +80,7 @@ public sealed class PinWindow : FloatingWindow
         ContextMenu = Menu();
     }
 
-    private Button Icon(string glyph, string name, string key, Action action)
+    private Button IconFor(string glyph, string name, string key, Action action)
     {
         var b = new Button { Content = glyph, Style = (Style)Application.Current.FindResource("IconButton"), ToolTip = $"{name} ({key})" };
         System.Windows.Automation.AutomationProperties.SetName(b, name);
