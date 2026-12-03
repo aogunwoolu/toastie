@@ -184,6 +184,37 @@ public static class Native
     public static extern bool SetForegroundWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint to, bool on);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    /// <summary>
+    /// Puts a window in front and gives it the keyboard, even when Windows' focus-stealing rules would leave it behind
+    /// (as when it's opened from a no-activate window like a capture thumbnail).
+    /// </summary>
+    public static void ForceForeground(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || GetForegroundWindow() == hwnd) return;
+        var fg = GetForegroundWindow();
+        var fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out _);
+        var me = GetCurrentThreadId();
+        var attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+        try
+        {
+            // Briefly topmost lifts it above everything; then it goes back to being an ordinary window.
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+        finally { if (attached) AttachThreadInput(me, fgThread, false); }
+    }
+
+    [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(POINT pt);
 
     [DllImport("user32.dll")]

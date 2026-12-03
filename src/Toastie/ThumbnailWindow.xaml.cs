@@ -84,9 +84,15 @@ public partial class ThumbnailWindow : FloatingWindow
         _dragged = true;
         ImageBox.ReleaseMouseCapture();
         _press = null;
+
+        // Offer just the file, the way Explorer does. Rendering the full-size picture as a bitmap as well made the drag
+        // stall at the start and over every app that inspects it, and some apps (terminals among them) only take files.
+        // A picture is dragged as a copy with a readable name, so an app that moves or deletes what's dropped can't touch
+        // the history; that also lets the drag offer Move and Link, which some apps ask for instead of Copy.
+        var (path, effects) = DragFile();
         var data = new DataObject();
-        data.SetFileDropList(new StringCollection { Item.SavedTo ?? Item.File });
-        if (!Item.IsVideo && Preview.Source is BitmapSource) data.SetImage(Pixels.Load(Item.File).ToBitmap());
+        data.SetFileDropList(new StringCollection { path });
+        data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Copy)));
 
         // Feedback: a picture follows the pointer, and the thumbnail lifts out of the stack.
         var close = _app.Settings.CloseThumbnailAfterDrag;
@@ -96,9 +102,10 @@ public partial class ThumbnailWindow : FloatingWindow
         FadeTo(close ? 0.15 : 0.5, 100);
         GiveFeedbackEventHandler follow = (_, ev) => { ghost.Follow(); ev.UseDefaultCursors = true; };
         ImageBox.GiveFeedback += follow;
+        ghost.Track(true);
         DragDropEffects result;
-        try { result = DragDrop.DoDragDrop(ImageBox, data, DragDropEffects.Copy); }
-        finally { ImageBox.GiveFeedback -= follow; }
+        try { result = DragDrop.DoDragDrop(ImageBox, data, effects); }
+        finally { ImageBox.GiveFeedback -= follow; ghost.Track(false); }
 
         if (result != DragDropEffects.None)
         {
@@ -112,6 +119,30 @@ public partial class ThumbnailWindow : FloatingWindow
             ghost.Return(home);
             FadeTo(1, 180);
         }
+    }
+
+    /// <summary>The file to drag, and what the drag may let the target do with it.</summary>
+    private (string Path, DragDropEffects Effects) DragFile()
+    {
+        var original = Item.SavedTo is { } s && File.Exists(s) ? s : Item.File;
+        // Recordings can be large, so they're dragged in place, and never offered as a move.
+        if (Item.IsVideo) return (original, DragDropEffects.Copy | DragDropEffects.Link);
+        try
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "Toastie", "Drag");
+            Directory.CreateDirectory(folder);
+            var copy = Path.Combine(folder, $"Screenshot {Item.Created:yyyy-MM-dd HH.mm.ss}{Path.GetExtension(original)}");
+            File.Copy(original, copy, overwrite: true);
+            return (copy, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        }
+        catch { return (original, DragDropEffects.Copy | DragDropEffects.Link); }
+    }
+
+    /// <summary>Shows the capture's current picture, after it has been edited.</summary>
+    public void Refresh()
+    {
+        Preview.Source = Item.Thumbnail(460);
+        Status.Visibility = Visibility.Collapsed;
     }
 
     private void Image_MouseUp(object sender, MouseButtonEventArgs e)
@@ -161,8 +192,9 @@ public partial class ThumbnailWindow : FloatingWindow
 
     private void Edit_Click(object sender, RoutedEventArgs e)
     {
-        if (Item.IsVideo) _app.OpenStudio(Item); else _app.OpenEditor(Item);
+        // Close first, so the closing thumbnail can't hand the foreground to another app after the editor opens.
         Dismiss();
+        if (Item.IsVideo) _app.OpenStudio(Item); else _app.OpenEditor(Item, backToThumbnail: true);
     }
 
     private void Pin_Click(object sender, RoutedEventArgs e)

@@ -307,12 +307,27 @@ public partial class App : Application
         _historyWindow.Activate();
     }
 
-    public void OpenEditor(CaptureItem item)
+    /// <param name="backToThumbnail">Opened from a corner thumbnail: when the editor closes, the thumbnail comes back, showing any edits.</param>
+    public void OpenEditor(CaptureItem item, bool backToThumbnail = false)
     {
         CloseFlyout();
         var existing = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.Item == item);
-        if (existing is not null) { existing.Activate(); return; }
-        new EditorWindow(item).Show();
+        if (existing is not null) { BringForward(existing); return; }
+        var editor = new EditorWindow(item);
+        if (backToThumbnail) editor.Closed += (_, _) => { if (!IsQuitting && item.Exists) Thumbnails.Add(item, quiet: true); };
+        editor.Show();
+        BringForward(editor);
+    }
+
+    /// <summary>Shows a window in front of everything and gives it the keyboard, now and again once it has settled.</summary>
+    public static void BringForward(Window w)
+    {
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Activate();
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+        Native.ForceForeground(hwnd);
+        // Whatever opened it (a thumbnail closing, a menu) can take the foreground back a moment later.
+        w.Dispatcher.BeginInvoke(() => { if (w.IsVisible) { Native.ForceForeground(hwnd); w.Activate(); } }, DispatcherPriority.ApplicationIdle);
     }
 
     /// <summary>Opens a saved .toastie project in the editor, with its marks still editable.</summary>
@@ -382,8 +397,10 @@ public partial class App : Application
             return;
         }
         var existing = Windows.OfType<StudioWindow>().FirstOrDefault(w => w.Item == item);
-        if (existing is not null) { existing.Activate(); return; }
-        new StudioWindow(item).Show();
+        if (existing is not null) { BringForward(existing); return; }
+        var studio = new StudioWindow(item);
+        studio.Show();
+        BringForward(studio);
     }
 
     public void OpenFolder()

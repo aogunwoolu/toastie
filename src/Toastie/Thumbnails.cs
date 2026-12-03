@@ -29,9 +29,11 @@ public sealed class Thumbnails
 
     public bool CanRestore => _closed.Count > 0;
 
-    public void Add(CaptureItem item)
+    public void Add(CaptureItem item, bool quiet = false)
     {
         _monitor ??= Native.MonitorAtCursor();
+        _closed.Remove(item);
+        if (_shown.FirstOrDefault(s => s.Item == item) is { } already) { already.Refresh(); return; }
         if (_shown.Count >= Max)
         {
             var oldest = _shown[0];
@@ -47,7 +49,7 @@ public sealed class Thumbnails
         // The new one appears in its slot at the bottom; the others slide up to make room.
         Layout(animate: true, jump: w);
         _follow.Start();
-        Announcer.Say(App.Current.Settings.CopyToClipboard && !item.IsVideo ? "Copied to the clipboard." : "Captured.");
+        if (!quiet) Announcer.Say(App.Current.Settings.CopyToClipboard && !item.IsVideo ? "Copied to the clipboard." : "Captured.");
     }
 
     /// <summary>Called by a thumbnail as it closes.</summary>

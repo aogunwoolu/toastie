@@ -249,13 +249,31 @@ public sealed class DragGhost : FloatingWindow
         SetAlpha(0.88);
     }
 
+    private Native.POINT _last = new() { X = int.MinValue };
+
     /// <summary>Sits just below and right of the pointer.</summary>
     public void Follow()
     {
         Native.GetCursorPos(out var pt);
+        if (pt.X == _last.X && pt.Y == _last.Y) return;
+        _last = pt;
         var s = Native.MonitorAt(pt.X, pt.Y).Scale;
-        PlacePhysical(pt.X + (int)(14 * s), pt.Y + (int)(14 * s));
+        // Only move it: it's already on top, and re-sorting the window order on every step is what made it stutter.
+        Native.SetWindowPos(Handle, IntPtr.Zero, pt.X + (int)(14 * s), pt.Y + (int)(14 * s), 0, 0,
+            Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
+
+    /// <summary>
+    /// While on, follows the pointer every frame. The drag itself only reports when the pointer moves over something
+    /// that takes drops, so on its own the picture lagged and jumped.
+    /// </summary>
+    public void Track(bool on)
+    {
+        if (on) System.Windows.Media.CompositionTarget.Rendering += OnFrame;
+        else System.Windows.Media.CompositionTarget.Rendering -= OnFrame;
+    }
+
+    private void OnFrame(object? sender, EventArgs e) => Follow();
 
     /// <summary>Dropped: shrinks into the pointer and fades, 160 ms.</summary>
     public void Dropped() => Fly(null, 160);

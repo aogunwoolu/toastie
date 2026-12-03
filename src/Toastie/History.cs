@@ -48,7 +48,8 @@ public sealed class CaptureItem
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            // IgnoreImageCache: WPF caches images by path, and an edited capture keeps its path.
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.IgnoreImageCache;
             bmp.DecodePixelWidth = maxWidth;
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
