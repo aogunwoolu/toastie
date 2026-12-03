@@ -105,7 +105,7 @@
                     </Button>
                     <ToggleButton x:Name="BackdropToggle" Style="{StaticResource Chip}" Content="Background" Margin="6,0,0,0" VerticalAlignment="Center"
                                   Click="BackdropToggle_Click" ToolTip="Padding, corners and a background, for docs and posts" />
-                    <ComboBox x:Name="ZoomBox" Style="{StaticResource StripCombo}" Width="92" IsEditable="False" SelectionChanged="Zoom_Changed"
+                    <ComboBox x:Name="ZoomBox" Style="{StaticResource StripCombo}" MinWidth="100" IsEditable="False" SelectionChanged="Zoom_Changed"
                               AutomationProperties.Name="Zoom">
                         <ComboBoxItem Content="Fit" Tag="0" />
                         <ComboBoxItem Content="50%" Tag="0.5" />

@@ -99,7 +99,26 @@ public partial class App : Application
             case "colour": Dispatcher.BeginInvoke(() => { ColourPicker.Pick(null, "#4C7BA8"); Shutdown(); }, DispatcherPriority.ApplicationIdle); return;
             case "gradient-editor": Dispatcher.BeginInvoke(() => { GradientEditor.Edit(null); Shutdown(); }, DispatcherPriority.ApplicationIdle); return;
             case "editor-narrow" when History.Recent(20).FirstOrDefault(i => !i.IsVideo) is { } small:
-                var narrow = new EditorWindow(small) { Width = 760, Height = 560 };
+                var narrow = new EditorWindow(small) { Width = double.TryParse(Environment.GetEnvironmentVariable("TOASTIE_EDITOR_WIDTH"), out var ew) ? ew : 760, Height = 560 };
+                narrow.ContentRendered += (_, _) =>
+                {
+                    // Reports any toolbar item whose drawn edge runs past the toolbar, for checking the layout.
+                    var bar = (System.Windows.Controls.Panel)narrow.FindName("Toolbar");
+                    var lines = new List<string> { $"toolbar {bar.ActualWidth:0}" };
+                    void Check(FrameworkElement e)
+                    {
+                        var drawn = System.Windows.Media.VisualTreeHelper.GetDescendantBounds(e);
+                        var at = e.TransformToAncestor(bar).Transform(new Point(0, 0));
+                        var right = at.X + Math.Max(e.ActualWidth, drawn.Right);
+                        if (right > bar.ActualWidth + 0.5) lines.Add($"CUT {e.GetType().Name} {(e as FrameworkElement)?.Name} right {right:0}");
+                    }
+                    foreach (FrameworkElement child in bar.Children)
+                    {
+                        Check(child);
+                        if (child is System.Windows.Controls.Panel p) foreach (FrameworkElement g in p.Children) Check(g);
+                    }
+                    File.WriteAllLines(Path.Combine(Settings.Folder, "layout.txt"), lines);
+                };
                 narrow.Show();
                 return;
             case "selftest":
