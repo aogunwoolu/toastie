@@ -34,32 +34,37 @@ public static class ScrollCapture
             var stitcher = new Stitcher(first);
             bar.ShowPreview(stitcher.Preview(), false);
 
-            Native.Wheel(-120 * 3, false);
-            await Task.Delay(260);
-            var next = ScreenGrab.Capture(area);
-            if (Same(first, next))
+            // Scroll less than a screenful each time so consecutive frames always overlap well.
+            int Notches(int length) => -120 * Math.Clamp(length / 300, 1, 3);
+
+            Native.Wheel(Notches(area.Height), false);
+            var next = await Settled(area);
+            if (MostlySame(first, next))
             {
                 // Nothing moved down: try sideways, for wide sheets and timelines.
                 horizontal = true;
-                Native.Wheel(-120 * 3, true);
-                await Task.Delay(260);
-                next = ScreenGrab.Capture(area);
-                if (Same(first, next)) { SetCursorPos(before.X, before.Y); return first; }
+                Native.Wheel(Notches(area.Width), true);
+                next = await Settled(area);
+                if (MostlySame(first, next)) { SetCursorPos(before.X, before.Y); return first; }
                 stitcher = new Stitcher(Transpose(first));
                 bar.ShowPreview(stitcher.Preview(), true);
             }
 
             var still = 0;
+            var pinned = 0;
             while (!bar.Stopped && !bar.Cancelled)
             {
                 var frame = horizontal ? Transpose(next) : next;
-                if (!stitcher.Add(frame)) still++; else still = 0;
+                var step = stitcher.Add(frame);
+                still = step == Step.End ? still + 1 : 0;
+                pinned = step == Step.Pinned ? pinned + 1 : step == Step.Moved ? 0 : pinned;
                 bar.Progress(stitcher.Length, horizontal);
                 bar.ShowPreview(stitcher.Preview(), horizontal);
-                if (still >= 2 || stitcher.Length >= MaxLength) break;
-                Native.Wheel(-120 * 3, horizontal);
-                await Task.Delay(260);
-                next = ScreenGrab.Capture(area);
+                // Pinned: the page scrolled but only an animation changed, as on a sticky section or at the bottom
+                // of a page with something moving on it. Keep going for a while, then call it the end.
+                if (still >= 2 || pinned >= 6 || stitcher.Length >= MaxLength) break;
+                Native.Wheel(Notches(horizontal ? area.Width : area.Height), horizontal);
+                next = await Settled(area);
             }
             SetCursorPos(before.X, before.Y);
             if (bar.Cancelled) return null;
@@ -86,7 +91,51 @@ public static class ScrollCapture
         else bar.PlacePhysical(Math.Max(m.Work.Left, area.Right - w - gap), Math.Max(m.Work.Top, area.Bottom - h - gap));
     }
 
-    private static bool Same(Pixels a, Pixels b) => a.Data.AsSpan().SequenceEqual(b.Data);
+    /// <summary>Waits for the app to finish scrolling (smooth scrolling and lazy loading take a moment), then
+    /// returns the frame. Gives up waiting after about a second, for pages that never stop animating.</summary>
+    private static async Task<Pixels> Settled(RECT area)
+    {
+        await Task.Delay(120);
+        var prev = ScreenGrab.Capture(area);
+        for (var i = 0; i < 12; i++)
+        {
+            await Task.Delay(70);
+            var cur = ScreenGrab.Capture(area);
+            if (MostlySame(prev, cur)) return cur;
+            prev = cur;
+        }
+        return prev;
+    }
+
+    /// <summary>Same apart from a small animated part (a spinner, a blinking caret, a video).</summary>
+    private static bool MostlySame(Pixels a, Pixels b)
+    {
+        if (a.Width != b.Width || a.Height != b.Height) return false;
+        var ha = Hashes(a);
+        var hb = Hashes(b);
+        var same = 0;
+        for (var y = 0; y < ha.Length; y++) if (ha[y] == hb[y]) same++;
+        return same >= ha.Length * 0.98;
+    }
+
+    private static ulong[] Hashes(Pixels p)
+    {
+        var h = new ulong[p.Height];
+        for (var y = 0; y < p.Height; y++)
+        {
+            ulong v = 1469598103934665603;
+            var span = p.Data.AsSpan(y * p.Stride, p.Width * 4);
+            for (var i = 0; i < span.Length; i += 4)
+            {
+                v ^= (ulong)(span[i] | span[i + 1] << 8 | span[i + 2] << 16);
+                v *= 1099511628211;
+            }
+            h[y] = v;
+        }
+        return h;
+    }
+
+    private enum Step { Moved, Pinned, End }
 
     public static Pixels Transpose(Pixels p)
     {
@@ -104,7 +153,6 @@ public static class ScrollCapture
     {
         private readonly List<byte[]> _rows = new();
         private readonly int _width;
-        private Pixels _last;
         private int _footer;
 
         public int Length => _rows.Count + _footer;
@@ -152,9 +200,16 @@ public static class ScrollCapture
         public Stitcher(Pixels first)
         {
             _width = first.Width;
-            _last = first;
+            _lastHashes = Hashes(first);
+            _lastGrid = Grid(first, out _bands);
             for (var y = 0; y < first.Height; y++) _rows.Add(Row(first, y));
         }
+
+        private ulong[] _lastHashes;
+        private byte[] _lastGrid;
+        private readonly int _bands;
+        private int _lastShift;
+        private int _guesses;
 
         private static byte[] Row(Pixels p, int y)
         {
@@ -163,62 +218,171 @@ public static class ScrollCapture
             return row;
         }
 
-        private static ulong[] Hashes(Pixels p)
+        // Each row is reduced to the brightness of narrow vertical bands. Comparing bands rather than whole rows
+        // lets a match ignore the parts of a row that don't scroll with the page: a sticky column, an animation.
+        private const int BandWidth = 8;
+        private const int Tolerance = 6;
+
+        private static byte[] Grid(Pixels p, out int bands)
         {
-            var h = new ulong[p.Height];
+            bands = Math.Max(1, p.Width / BandWidth);
+            var g = new byte[p.Height * bands];
+            var d = p.Data;
             for (var y = 0; y < p.Height; y++)
             {
-                ulong v = 1469598103934665603;
-                var span = p.Data.AsSpan(y * p.Stride, p.Stride);
-                for (var i = 0; i < span.Length; i += 4)
+                var rowStart = y * p.Stride;
+                for (var c = 0; c < bands; c++)
                 {
-                    v ^= (ulong)(span[i] | span[i + 1] << 8 | span[i + 2] << 16);
-                    v *= 1099511628211;
+                    int x0 = c * p.Width / bands, x1 = (c + 1) * p.Width / bands, sum = 0;
+                    for (var x = x0; x < x1; x++)
+                    {
+                        var i = rowStart + x * 4;
+                        sum += d[i] + d[i + 1] * 5 + d[i + 2] * 2; // B, G, R weighted roughly as the eye sees them
+                    }
+                    g[y * bands + c] = (byte)(sum / (8 * Math.Max(1, x1 - x0)));
                 }
-                h[y] = v;
             }
-            return h;
+            return g;
         }
 
-        /// <summary>Adds a frame. Returns false if it added nothing (the end of the page).</summary>
-        public bool Add(Pixels next)
+        /// <summary>Adds a frame: Moved if new rows were added, Pinned if the page scrolled but nothing on it moved
+        /// (only an animation changed), End if nothing changed at all.</summary>
+        public Step Add(Pixels next)
         {
-            var a = Hashes(_last);
+            var a = _lastHashes;
             var b = Hashes(next);
             var h = a.Length;
+            var n = _bands;
+            var ga = _lastGrid;
+            var gb = Grid(next, out _);
 
             // Rows that didn't move at all are a fixed header or footer.
             var header = 0;
             while (header < h && a[header] == b[header]) header++;
-            if (header == h) return false;
+            if (header == h) return Step.End;
             var footer = 0;
             while (footer < h - header && a[h - 1 - footer] == b[h - 1 - footer]) footer++;
-
+            // Blank rows look unchanged whether they scrolled or not; a real fixed bar has something on it.
+            // Hand plain rows at the inner edge back to the body, or they'd be mistaken for part of the bar.
+            while (header > 0 && Plain(next, header - 1)) header--;
+            while (footer > 0 && Plain(next, h - footer)) footer--;
             var body = h - header - footer;
-            var shift = -1;
-            for (var s = 1; s < body; s++)
+            int top = header, bottom = header + body;
+
+            // Bands that stayed put inside the body (margins, a sticky column) say nothing about how far it scrolled.
+            var moving = new bool[n];
+            for (var c = 0; c < n; c++)
             {
-                var overlap = body - s;
-                if (overlap < Math.Min(24, body / 4)) break;
-                var match = 0;
-                var checks = 0;
-                for (var k = 0; k < overlap; k += Math.Max(1, overlap / 64))
-                {
-                    checks++;
-                    if (a[header + s + k] == b[header + k]) match++;
-                }
-                if (match >= checks * 0.95) { shift = s; break; }
+                var diff = 0;
+                for (var y = top; y < bottom && diff < 3; y++)
+                    if (Math.Abs(ga[y * n + c] - gb[y * n + c]) > Tolerance) diff++;
+                moving[c] = diff >= 3;
             }
-            if (shift < 0) shift = body; // no overlap found: the page jumped, append the whole body
+
+            // Only cells with vertical detail (text, edges) pin down a vertical offset; flat background matches anywhere.
+            var cells = new List<int>();
+            var cellRows = new List<int>();
+            var detailed = 0;
+            for (var y = Math.Max(top, 1); y < bottom - 1; y++)
+            for (var c = 0; c < n; c++)
+            {
+                var i = y * n + c;
+                var v = ga[i];
+                if (Math.Abs(v - ga[i - n]) + Math.Abs(ga[i + n] - v) <= 12) continue;
+                detailed++;
+                if (!moving[c]) continue;
+                cells.Add(i);
+                cellRows.Add(y);
+            }
+
+            // Almost all the detail stayed where it was: the page didn't really scroll, something on it just changed.
+            if (detailed >= 400 && cells.Count < detailed * 0.05) { Remember(b, gb); return Step.Pinned; }
+
+            // Thin out very busy frames so the search stays quick.
+            var stride = Math.Max(1, cells.Count / 40000);
+
+            var minOverlap = Math.Min(24, body / 4);
+            // Score each offset by the detail in tiles (one band by 32 rows) that line up at it. An animation lines up
+            // at no offset, so its tiles just drop out rather than dragging the right offset's score down.
+            var scores = new List<(int Shift, int Score)>();
+            var tiles = ((h + 31) >> 5) * n;
+            var tileCount = new int[tiles];
+            var tileMatch = new int[tiles];
+            var first = 0; // first cell at or below top + s; cells are in row order
+            for (var s = 1; body - s >= minOverlap; s++)
+            {
+                while (first < cells.Count && cellRows[first] < top + s) first++;
+                if ((cells.Count - first) / stride < 20) break;
+                Array.Clear(tileCount);
+                Array.Clear(tileMatch);
+                var off = s * n;
+                for (var k = first; k < cells.Count; k += stride)
+                {
+                    var i = cells[k];
+                    var t = (cellRows[k] >> 5) * n + i % n;
+                    tileCount[t]++;
+                    if (Math.Abs(ga[i] - gb[i - off]) <= Tolerance) tileMatch[t]++;
+                }
+                var agreeing = 0;
+                for (var t = 0; t < tiles; t++)
+                    if (tileCount[t] >= 3 && tileMatch[t] >= tileCount[t] * 0.8) agreeing += tileCount[t];
+                if (agreeing >= 40) scores.Add((s, agreeing));
+            }
+
+            int shift;
+            if (scores.Count > 0)
+            {
+                // Repeating content (list rows) lines up nearly as well at several offsets; of those, take the one
+                // closest to the usual scroll distance.
+                var top1 = 0;
+                foreach (var x in scores) top1 = Math.Max(top1, x.Score);                var best = -1;
+                foreach (var x in scores)
+                {
+                    if (x.Score < top1 * 0.9) continue;
+                    if (best < 0 || (_lastShift > 0 ? Math.Abs(x.Shift - _lastShift) < Math.Abs(best - _lastShift) : x.Score > Score(best)))
+                        best = x.Shift;
+                }
+                int Score(int s) { foreach (var x in scores) if (x.Shift == s) return x.Score; return 0; }
+                shift = _lastShift = best;
+                _guesses = 0;
+            }
+            else if (_lastShift > 0 && _lastShift < body && footer < 8 && _guesses < 2)
+            {
+                // Nothing to match, but the bottom changed: the overlap fell in a blank stretch of the page.
+                // Assume it scrolled as far as last time (the wheel moves the same distance each time).
+                shift = _lastShift;
+                _guesses++;
+            }
+            else
+            {
+                // Only an animation changed, or a sticky section held still while the page scrolled behind it.
+                Remember(b, gb);
+                return Step.Pinned;
+            }
 
             // Drop the old footer, add the new rows, and remember the footer to add at the very end.
             _dirtyFrom = Math.Min(_dirtyFrom, _rows.Count - _footer);
             if (_footer > 0) _rows.RemoveRange(_rows.Count - _footer, _footer);
-            for (var y = header + body - shift; y < header + body; y++) _rows.Add(Row(next, y));
+            for (var y = bottom - shift; y < bottom; y++) _rows.Add(Row(next, y));
             for (var y = h - footer; y < h; y++) _rows.Add(Row(next, y));
             _footer = footer;
-            _last = next;
+            Remember(b, gb);
+            return Step.Moved;
+        }
+
+        private static bool Plain(Pixels p, int y)
+        {
+            var row = p.Data.AsSpan(y * p.Stride, p.Stride);
+            var px = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(row);
+            var c = px[0] & 0xFFFFFF;
+            foreach (var v in px) if ((v & 0xFFFFFF) != c) return false;
             return true;
+        }
+
+        private void Remember(ulong[] hashes, byte[] grid)
+        {
+            _lastHashes = hashes;
+            _lastGrid = grid;
         }
 
         public Pixels Result()
