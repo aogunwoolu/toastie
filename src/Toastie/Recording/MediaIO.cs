@@ -196,8 +196,7 @@ public sealed class VideoReader : IDisposable
             MediaFactory.UnpackSize(current.GetUInt64(MediaTypeAttributeKeys.FrameSize), out var w, out var h);
             Width = (int)w;
             Height = (int)h;
-            var stride = (int)MediaFactory.MFGetAttributeUInt32(current, MediaTypeAttributeKeys.DefaultStride, (uint)(Width * 4));
-            Stride = stride;
+            Stride = StrideOf(current);
         }
         else
         {
@@ -268,28 +267,62 @@ public sealed class VideoReader : IDisposable
         while (true)
         {
             using var sample = _reader.ReadSample(SourceReaderIndex.FirstVideoStream, SourceReaderControlFlag.None, out _, out var flags, out var time);
+            // The decoder often settles its real output format (rows padded to a multiple of 16) only once the
+            // first frame comes out, so look again whenever it says the type changed.
+            if ((flags & SourceReaderFlag.CurrentMediaTypeChanged) != 0)
+            {
+                using var current = _reader.GetCurrentMediaType(SourceReaderIndex.FirstVideoStream);
+                Stride = StrideOf(current);
+            }
             if ((flags & SourceReaderFlag.EndOfStream) != 0 || sample is null)
             {
                 if ((flags & SourceReaderFlag.EndOfStream) != 0) { Ended = true; return -1; }
                 continue;
             }
             using var buffer = sample.ConvertToContiguousBuffer();
+            var row = Width * 4;
+
+            // A 2D buffer knows its own pitch, which is the only stride that's always right.
+            using var buffer2D = buffer.QueryInterfaceOrNull<IMF2DBuffer>();
+            if (buffer2D is not null)
+            {
+                buffer2D.Lock2D(out var scan0, out var pitch);
+                try { CopyRows(scan0, pitch, dest, row); }
+                finally { buffer2D.Unlock2D(); }
+                return time;
+            }
+
             buffer.Lock(out var src, out _, out var length);
             try
             {
-                var row = Width * 4;
                 var stride = Stride;
                 if (stride == row) Marshal.Copy(src, dest, 0, Math.Min(length, dest.Length));
-                else if (stride < 0)
-                {
-                    // Bottom-up: the first row in memory is the last one on screen.
-                    for (var y = 0; y < Height; y++) Marshal.Copy(src + (Height - 1 - y) * row, dest, y * row, row);
-                }
-                else for (var y = 0; y < Height; y++) Marshal.Copy(src + y * stride, dest, y * row, row);
+                else if (stride < 0) CopyRows(src + (Height - 1) * -stride, stride, dest, row); // bottom-up
+                else CopyRows(src, stride, dest, row);
             }
             finally { buffer.Unlock(); }
             return time;
         }
+    }
+
+    /// <summary>Copies Height rows of <paramref name="row"/> bytes, starting at the top row and stepping by pitch (negative for bottom-up).</summary>
+    private void CopyRows(IntPtr top, int pitch, byte[] dest, int row)
+    {
+        var n = Math.Min(row, Math.Abs(pitch));
+        for (var y = 0; y < Height; y++) Marshal.Copy(top + y * pitch, dest, y * row, n);
+    }
+
+    /// <summary>The row stride of a video type: its stated stride, else its frame width (which may be padded) times four.</summary>
+    private int StrideOf(IMFMediaType type)
+    {
+        var fallback = (uint)(Width * 4);
+        try
+        {
+            MediaFactory.UnpackSize(type.GetUInt64(MediaTypeAttributeKeys.FrameSize), out var w, out _);
+            if (w >= Width) fallback = w * 4;
+        }
+        catch { }
+        return (int)MediaFactory.MFGetAttributeUInt32(type, MediaTypeAttributeKeys.DefaultStride, fallback);
     }
 
     /// <summary>Reads all of an audio track as interleaved 16-bit stereo samples.</summary>
