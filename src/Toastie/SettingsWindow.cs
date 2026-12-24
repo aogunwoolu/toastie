@@ -104,7 +104,7 @@ public sealed class SettingsWindow : Window
         Combo(g, "Camera", cams, S.Camera, v => S.Camera = (string)v, wide: true);
         Switch(g, "Show the cursor", null, S.RecordCursor, v => S.RecordCursor = v);
         Switch(g, "Show clicks", null, S.ShowClicks, v => S.ShowClicks = v);
-        Switch(g, "Show keystrokes", "Shows the keys you press in a corner of the recording. Only shortcuts and special keys, never typing.", S.ShowKeystrokes, v => S.ShowKeystrokes = v);
+        Switch(g, "Show keystrokes", "Shows the keys you press in a corner of the recording. Only shortcuts and special keys, never typing. They're noted with every recording, so you can also turn this on later in Studio.", S.ShowKeystrokes, v => S.ShowKeystrokes = v);
         Combo(g, "Countdown", new[] { ("Off", (object)0), ("3 s", 3), ("5 s", 5) }, S.RecordCountdown, v => S.RecordCountdown = (int)v);
         Combo(g, "GIF width", new[] { ("640 px", (object)640), ("960 px", 960), ("1280 px", 1280) }, S.GifMaxWidth, v => S.GifMaxWidth = (int)v);
         Switch(g, "Open in Studio after recording", null, S.OpenStudioAfterRecording, v => S.OpenStudioAfterRecording = v);
@@ -188,7 +188,7 @@ public sealed class SettingsWindow : Window
 
     private void Switch(StackPanel group, string title, string? hint, bool value, Action<bool> set, bool first = false)
     {
-        var sw = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = value };
+        var sw = new SwitchBox { Style = (Style)FindResource("Switch"), IsChecked = value };
         sw.Click += (_, _) => { set(sw.IsChecked == true); Save(); };
         var row = Row(group, title, hint is null ? null : new TextBlock { Text = hint }, sw, first);
         // The whole row is clickable.
@@ -231,9 +231,11 @@ public sealed class SettingsWindow : Window
         {
             S.UploadProvider = (string)v;
             Dispatcher.BeginInvoke(BuildUploads);
-        }, first: true, wide: true, hint: "Captures are only uploaded when you press Upload on a thumbnail or in the history.");
+        }, first: true, wide: true, hint: "Captures are only uploaded when you press Upload on a thumbnail or in the history. Choose Off to stop.");
 
         if (providers.FirstOrDefault(p => p.Id == S.UploadProvider) is not { } provider) return;
+        if (provider.Id != "folder")
+            group(g, $"Uploading sends the capture and its file name to the service or server you set up here. It keeps them under its own terms, and anyone with the link may be able to open them.");
         if (provider.About.Length > 0)
         {
             group(g, provider.About);

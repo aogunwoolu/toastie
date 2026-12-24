@@ -199,7 +199,15 @@ public partial class App : Application
         if (e.Args.FirstOrDefault(x => x.EndsWith(".toastie", StringComparison.OrdinalIgnoreCase) && File.Exists(x)) is { } project) OpenProject(project);
         else if (editImage is not null) OpenImage(editImage);
         else if (e.Args.Contains("--settings")) OpenSettings();
-        else if (!Settings.FirstRunDone)
+        else if (StorePackage.IsStoreBuild && !StorePackage.StartedAtSignIn(e.Args))
+        {
+            // Opened from Start: always show something. First the settings, which list the shortcuts, then the capture bar.
+            if (Settings.FirstRunDone) { Dispatcher.BeginInvoke(OpenCaptureBar, DispatcherPriority.ApplicationIdle); return; }
+            Settings.FirstRunDone = true;
+            Settings.Save();
+            OpenSettings();
+        }
+        else if (!StorePackage.IsStoreBuild && !Settings.FirstRunDone)
         {
             // First run: show the menu once so the shortcuts are in front of you. No welcome screen.
             Settings.FirstRunDone = true;

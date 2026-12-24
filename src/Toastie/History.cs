@@ -68,7 +68,7 @@ public sealed class History
 #if DEBUG
         Environment.GetEnvironmentVariable("TOASTIE_DATA") is { Length: > 0 } demo ? Path.Combine(demo, "history") :
 #endif
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Toastie", "History");
+        Path.Combine(StorePackage.DataFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Toastie")), "History");
     private static string IndexPath => Path.Combine(Folder, "history.json");
 
     public event Action? Changed;

@@ -569,7 +569,7 @@ public partial class EditorWindow : Window
         var bmp = Render();
         Captures.CopyImage(Item, bmp, quiet: true);
         // Paste-as-file uses the history file, which is the unedited capture until you save: point it at this version.
-        var tmp = Path.Combine(Path.GetTempPath(), "Toastie", $"Screenshot {Item.Created:yyyy-MM-dd HH.mm.ss}.png");
+        var tmp = Path.Combine(StorePackage.TempFolder, $"Screenshot {Item.Created:yyyy-MM-dd HH.mm.ss}.png");
         Pixels.Save(bmp, tmp, "PNG");
         var data = Clipboard.GetDataObject() as DataObject;
         if (data is not null) { data.SetFileDropList(new System.Collections.Specialized.StringCollection { tmp }); Clipboard.SetDataObject(data, true); }

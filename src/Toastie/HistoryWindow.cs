@@ -110,7 +110,7 @@ public sealed class HistoryWindow : Window
 
     private ToggleButton Chip(string label, bool on)
     {
-        var c = new ToggleButton { Content = label, Style = (Style)FindResource("Chip"), IsChecked = on, Margin = new Thickness(6, 0, 0, 0) };
+        var c = new OptionButton { Content = label, Style = (Style)FindResource("Chip"), IsChecked = on, Margin = new Thickness(6, 0, 0, 0) };
         c.Click += (_, _) =>
         {
             foreach (var other in new[] { _all, _shots, _videos }) other.IsChecked = other == c;

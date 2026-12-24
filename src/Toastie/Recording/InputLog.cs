@@ -186,6 +186,7 @@ public sealed class InputLog : IDisposable
     {
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return null;
         bool ctrl = Down(0x11), alt = Down(0x12), win = Down(0x5B) || Down(0x5C), shift = Down(0x10);
+        if (ctrl && alt && Down(0xA5)) return null; // AltGr types characters such as @ and €
         var special = key is Key.Enter or Key.Escape or Key.Tab or Key.Back or Key.Delete or Key.Left or Key.Right or Key.Up or Key.Down
             or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Space or Key.Insert or (>= Key.F1 and <= Key.F24);
         if (!ctrl && !alt && !win && !special) return null;

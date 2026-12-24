@@ -504,7 +504,7 @@ public partial class StudioWindow : Window
         var text = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
         text.Children.Add(new TextBlock { Style = (Style)FindResource("RowTitle"), Text = title });
         if (hint is not null) text.Children.Add(new TextBlock { Style = (Style)FindResource("RowHint"), Text = hint });
-        var sw = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = value, VerticalAlignment = VerticalAlignment.Center };
+        var sw = new SwitchBox { Style = (Style)FindResource("Switch"), IsChecked = value, VerticalAlignment = VerticalAlignment.Center };
         System.Windows.Automation.AutomationProperties.SetName(sw, title);
         sw.Click += (_, _) => Edit(() => set(sw.IsChecked == true));
         Grid.SetColumn(sw, 1);

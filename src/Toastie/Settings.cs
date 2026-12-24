@@ -74,7 +74,7 @@ public sealed class Settings
     public Dictionary<string, Dictionary<string, string>> UploadSettings { get; set; } = new();
 
     // General
-    public bool StartWithWindows { get; set; } = true;
+    public bool StartWithWindows { get; set; } = !StorePackage.IsStoreBuild;
     public bool CheckForUpdates { get; set; } = true;
     public DateTime LastUpdateCheck { get; set; }
     public bool FirstRunDone { get; set; }
@@ -90,7 +90,7 @@ public sealed class Settings
 #if DEBUG
         Environment.GetEnvironmentVariable("TOASTIE_DATA") is { Length: > 0 } demo ? Path.Combine(demo, "roaming") :
 #endif
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Toastie");
+        StorePackage.DataFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Toastie"));
     private static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static Settings Load()

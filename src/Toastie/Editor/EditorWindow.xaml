@@ -1,6 +1,7 @@
 <Window x:Class="Toastie.Editor.EditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Toastie"
         xmlns:e="clr-namespace:Toastie.Editor"
         Title="Edit capture" Width="1100" Height="760" MinWidth="720" MinHeight="480"
         Background="{DynamicResource Paper}" UseLayoutRounding="True">
@@ -103,7 +104,7 @@
                     <Button Style="{StaticResource Tool}" Click="CopyText_Click" ToolTip="Copy the text in this picture">
                         <TextBlock Text="Copy text" />
                     </Button>
-                    <ToggleButton x:Name="BackdropToggle" Style="{StaticResource Chip}" Content="Background" Margin="6,0,0,0" VerticalAlignment="Center"
+                    <local:OptionButton x:Name="BackdropToggle" Style="{StaticResource Chip}" Content="Background" Margin="6,0,0,0" VerticalAlignment="Center"
                                   Click="BackdropToggle_Click" ToolTip="Padding, corners and a background, for docs and posts" />
                     <ComboBox x:Name="ZoomBox" Style="{StaticResource StripCombo}" MinWidth="100" IsEditable="False" SelectionChanged="Zoom_Changed"
                               AutomationProperties.Name="Zoom">
@@ -181,14 +182,14 @@
                                     <TextBlock Style="{StaticResource RowTitle}" Text="Balance" />
                                     <TextBlock Style="{StaticResource RowHint}" Text="Leaves more room on the lighter side, so it looks centred." />
                                 </StackPanel>
-                                <CheckBox x:Name="BalanceSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
+                                <local:SwitchBox x:Name="BalanceSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
                                           AutomationProperties.Name="Balance" />
                             </Grid>
                             <Rectangle Style="{StaticResource Divider}" />
                             <Grid Style="{StaticResource Row}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <TextBlock Style="{StaticResource RowTitle}" Text="Shadow" />
-                                <CheckBox x:Name="ShadowSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
+                                <local:SwitchBox x:Name="ShadowSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
                                           AutomationProperties.Name="Shadow" />
                             </Grid>
                             <Rectangle Style="{StaticResource Divider}" />
@@ -198,7 +199,7 @@
                                     <TextBlock Style="{StaticResource RowTitle}" Text="Grain on gradients" />
                                     <TextBlock Style="{StaticResource RowHint}" Text="A fine texture. Turn it off for a perfectly smooth gradient." />
                                 </StackPanel>
-                                <CheckBox x:Name="GrainSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
+                                <local:SwitchBox x:Name="GrainSwitch" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="Backdrop_Changed"
                                           AutomationProperties.Name="Grain on gradients" />
                             </Grid>
                         </StackPanel>

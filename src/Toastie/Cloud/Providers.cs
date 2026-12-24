@@ -382,8 +382,10 @@ internal sealed class Chibisafe : Provider
 internal sealed class Ftp : Provider
 {
     public override string Id => "ftp";
-    public override string Name => "FTP or FTPS";
-    public override Field[] Fields => new[]
+    public override string Name => StorePackage.IsStoreBuild ? "FTPS" : "FTP or FTPS";
+    // The Store build always encrypts, so it has no choice to offer.
+    public override Field[] Fields => AllFields.Where(f => f.Key != "tls" || !StorePackage.IsStoreBuild).ToArray();
+    private static readonly Field[] AllFields =
     {
         new Field("server", "Folder address", "For example ftp://example.com/public_html/shots"),
         new Field("user", "Username"),
@@ -397,7 +399,7 @@ internal sealed class Ftp : Provider
         var req = (FtpWebRequest)WebRequest.Create(u.Server() + "/" + Json.Escape(u.FileName));
         req.Method = WebRequestMethods.Ftp.UploadFile;
         req.Credentials = new NetworkCredential(u.Get("user"), u.Get("password"));
-        req.EnableSsl = u.Get("tls", "Yes").StartsWith("y", StringComparison.OrdinalIgnoreCase);
+        req.EnableSsl = StorePackage.IsStoreBuild || u.Get("tls", "Yes").StartsWith("y", StringComparison.OrdinalIgnoreCase);
         req.UseBinary = true;
         await using (var s = await req.GetRequestStreamAsync())
         await using (var f = File.OpenRead(u.Path))
@@ -432,7 +434,10 @@ internal sealed class Sftp : Provider
             ? new Renci.SshNet.ConnectionInfo(host, port, user, new Renci.SshNet.PrivateKeyAuthenticationMethod(user, new Renci.SshNet.PrivateKeyFile(keyfile, u.Get("password"))))
             : new Renci.SshNet.ConnectionInfo(host, port, user, new Renci.SshNet.PasswordAuthenticationMethod(user, u.Get("password")));
         using var client = new Renci.SshNet.SftpClient(info);
-        client.Connect();
+        var changed = false;
+        client.HostKeyReceived += (_, e) => { e.CanTrust = KnownHosts.Trust($"{host}:{port}", e.FingerPrintSHA256); changed = !e.CanTrust; };
+        try { client.Connect(); }
+        catch when (changed) { throw new UploadException($"{host} has a different key from last time, so nothing was sent. If you changed the server, delete known-hosts.json in {Settings.Folder}."); }
         var folder = u.Get("folder", ".").TrimEnd('/');
         using (var f = File.OpenRead(u.Path)) client.UploadFile(f, folder + "/" + u.FileName, true);
         client.Disconnect();

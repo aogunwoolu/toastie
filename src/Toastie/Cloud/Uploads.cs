@@ -69,6 +69,33 @@ public static class Secrets
     }
 }
 
+/// <summary>The Store build only uploads over https, so captures and keys are never sent in the clear.</summary>
+internal sealed class EncryptedOnly() : DelegatingHandler(new HttpClientHandler())
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) =>
+        StorePackage.IsStoreBuild && r.RequestUri?.Scheme != Uri.UriSchemeHttps
+            ? throw new UploadException("Toastie only uploads over an encrypted connection. Use an address that starts with https.")
+            : base.SendAsync(r, c);
+}
+
+/// <summary>Remembers each SFTP server's key the first time, and refuses to connect if it changes.</summary>
+internal static class KnownHosts
+{
+    private static string FilePath => System.IO.Path.Combine(Settings.Folder, "known-hosts.json");
+
+    public static bool Trust(string host, string fingerprint)
+    {
+        var known = File.Exists(FilePath)
+            ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(FilePath)) ?? new()
+            : new Dictionary<string, string>();
+        if (known.TryGetValue(host, out var before)) return before == fingerprint;
+        known[host] = fingerprint;
+        Directory.CreateDirectory(Settings.Folder);
+        File.WriteAllText(FilePath, System.Text.Json.JsonSerializer.Serialize(known));
+        return true;
+    }
+}
+
 /// <summary>Uploads captures to the provider chosen in Settings. Nothing is uploaded unless you ask.</summary>
 public sealed class Uploads
 {
@@ -91,7 +118,7 @@ public sealed class Uploads
 
     private static HttpClient MakeClient()
     {
-        var h = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        var h = new HttpClient(new EncryptedOnly()) { Timeout = TimeSpan.FromMinutes(10) };
         h.DefaultRequestHeaders.UserAgent.ParseAdd($"Toastie/{UpdateChecker.Current}");
         return h;
     }
@@ -135,7 +162,7 @@ public sealed class Uploads
     public async Task<string> Test()
     {
         if (Current is not { } p) return "Choose a service first.";
-        var path = Path.Combine(Path.GetTempPath(), "Toastie", "toastie-test.png");
+        var path = Path.Combine(StorePackage.TempFolder, "toastie-test.png");
         var px = new Pixels(64, 32);
         for (var i = 0; i < px.Data.Length; i += 4) { px.Data[i] = 0x11; px.Data[i + 1] = 0x11; px.Data[i + 2] = 0x11; px.Data[i + 3] = 255; }
         Pixels.Save(px.ToBitmap(), path, "PNG");

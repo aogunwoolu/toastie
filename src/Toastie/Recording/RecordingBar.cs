@@ -99,7 +99,7 @@ public sealed class RecordingBar : FloatingWindow
 
     private ToggleButton Toggle(string glyph, string name, Action action)
     {
-        var b = new ToggleButton { Content = glyph, Style = (Style)Application.Current.FindResource("IconToggle") };
+        var b = new OptionButton { Content = glyph, Style = (Style)Application.Current.FindResource("IconToggle") };
         System.Windows.Automation.AutomationProperties.SetName(b, name);
         b.Click += (_, _) => action();
         return b;

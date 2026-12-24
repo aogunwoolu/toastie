@@ -1,6 +1,7 @@
 <t:FloatingWindow x:Class="Toastie.CaptureBar"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Toastie"
         xmlns:t="clr-namespace:Toastie"
         Title="Capture bar" SizeToContent="WidthAndHeight">
     <Window.Resources>
@@ -70,37 +71,37 @@
 
         <!-- How to capture: each option is on the bar, filled in ink when it's on. -->
         <Rectangle Style="{StaticResource BarDivider}" />
-        <ToggleButton x:Name="TimerOption" Style="{StaticResource Option}" Click="Timer_Click" AutomationProperties.Name="Timer">
+        <local:OptionButton x:Name="TimerOption" Style="{StaticResource Option}" Click="Timer_Click" AutomationProperties.Name="Timer">
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE916;" VerticalAlignment="Center" />
                 <TextBlock x:Name="TimerValue" Style="{StaticResource OptionValue}" />
             </StackPanel>
-        </ToggleButton>
-        <ToggleButton x:Name="AspectOption" Style="{StaticResource Option}" Click="Aspect_Click" AutomationProperties.Name="Aspect ratio">
+        </local:OptionButton>
+        <local:OptionButton x:Name="AspectOption" Style="{StaticResource Option}" Click="Aspect_Click" AutomationProperties.Name="Aspect ratio">
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE799;" VerticalAlignment="Center" />
                 <TextBlock x:Name="AspectValue" Style="{StaticResource OptionValue}" />
             </StackPanel>
-        </ToggleButton>
-        <ToggleButton x:Name="CursorOption" Style="{StaticResource Option}" Content="&#xE962;" Click="Cursor_Click"
+        </local:OptionButton>
+        <local:OptionButton x:Name="CursorOption" Style="{StaticResource Option}" Content="&#xE962;" Click="Cursor_Click"
                       ToolTip="Include the cursor" AutomationProperties.Name="Include the cursor" />
-        <ToggleButton x:Name="FreezeOption" Style="{StaticResource Option}" Content="&#xE769;" Click="Freeze_Click"
+        <local:OptionButton x:Name="FreezeOption" Style="{StaticResource Option}" Content="&#xE769;" Click="Freeze_Click"
                       AutomationProperties.Name="Freeze the screen while selecting" />
-        <ToggleButton x:Name="DesktopOption" Style="{StaticResource Option}" Click="Desktop_Click"
+        <local:OptionButton x:Name="DesktopOption" Style="{StaticResource Option}" Click="Desktop_Click"
                       AutomationProperties.Name="Hide desktop icons and wallpaper">
             <Path Style="{StaticResource IconPath}" Data="{StaticResource DesktopIcon}" />
-        </ToggleButton>
-        <ToggleButton x:Name="BackdropOption" Style="{StaticResource Option}" Click="Backdrop_Click"
+        </local:OptionButton>
+        <local:OptionButton x:Name="BackdropOption" Style="{StaticResource Option}" Click="Backdrop_Click"
                       AutomationProperties.Name="Window background">
             <Path Style="{StaticResource IconPath}" Data="{StaticResource BackdropIcon}" />
-        </ToggleButton>
+        </local:OptionButton>
         <Rectangle Style="{StaticResource BarDivider}" />
-        <ToggleButton x:Name="MicOption" Style="{StaticResource Option}" Click="Mic_Click" AutomationProperties.Name="Microphone">
+        <local:OptionButton x:Name="MicOption" Style="{StaticResource Option}" Click="Mic_Click" AutomationProperties.Name="Microphone">
             <TextBlock x:Name="MicGlyph" Text="&#xE720;" />
-        </ToggleButton>
-        <ToggleButton x:Name="SoundOption" Style="{StaticResource Option}" Content="&#xE767;" Click="Sound_Click"
+        </local:OptionButton>
+        <local:OptionButton x:Name="SoundOption" Style="{StaticResource Option}" Content="&#xE767;" Click="Sound_Click"
                       AutomationProperties.Name="Record system sound" />
-        <ToggleButton x:Name="CameraOption" Style="{StaticResource Option}" Content="&#xE722;" Click="Camera_Click"
+        <local:OptionButton x:Name="CameraOption" Style="{StaticResource Option}" Content="&#xE722;" Click="Camera_Click"
                       AutomationProperties.Name="Camera" />
         <Rectangle Style="{StaticResource BarDivider}" />
         <Button x:Name="FolderOption" Style="{StaticResource IconButton}" Content="&#xE8B7;" Click="Folder_Click" VerticalAlignment="Center"

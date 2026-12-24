@@ -129,7 +129,7 @@ public partial class ThumbnailWindow : FloatingWindow
         if (Item.IsVideo) return (original, DragDropEffects.Copy | DragDropEffects.Link);
         try
         {
-            var folder = Path.Combine(Path.GetTempPath(), "Toastie", "Drag");
+            var folder = Path.Combine(StorePackage.TempFolder, "Drag");
             Directory.CreateDirectory(folder);
             var copy = Path.Combine(folder, $"Screenshot {Item.Created:yyyy-MM-dd HH.mm.ss}{Path.GetExtension(original)}");
             File.Copy(original, copy, overwrite: true);
