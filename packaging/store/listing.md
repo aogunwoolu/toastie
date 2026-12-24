@@ -39,7 +39,7 @@ Every shortcut can be changed, and none of them take over Win+Shift+S or Print S
 
 **Search terms:** screenshot, screen capture, screen recorder, markup, annotate, gif, capture
 
-**Screenshots:** `2-toastie.png` from the Discord post (2160x1440), plus `docs/readme/editor-light.png`, `overlay-light.png` and `studio-light.png`.
+**Screenshots:** `screenshots/`, in order (3840x2160). Real windows with made-up content.
 
 ## Notes for certification
 
