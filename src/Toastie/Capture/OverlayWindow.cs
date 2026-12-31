@@ -65,6 +65,9 @@ public sealed class OverlayWindow : Window
         _surface.InvalidateVisual();
     }
 
+    /// <summary>Takes the overlay down, for when something has gone wrong: it covers the whole screen.</summary>
+    public void Abandon() => _s.Cancel();
+
     public void Flash(string text) => _surface.Flash(text);
 
     protected override void OnMouseDown(MouseButtonEventArgs e) { _s.MouseDown(this, e); e.Handled = true; }

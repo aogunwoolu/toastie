@@ -43,6 +43,7 @@ public sealed class SettingsWindow : Window
         // Shortcuts
         var g = Section("Shortcuts");
         Shortcut(g, ShortcutAction.Area, "Capture an area", true);
+        Shortcut(g, ShortcutAction.PreviousArea, "Capture the last area again");
         Shortcut(g, ShortcutAction.Window, "Capture a window");
         Shortcut(g, ShortcutAction.Screen, "Capture the whole screen");
         Shortcut(g, ShortcutAction.Scrolling, "Capture a scrolling page");
@@ -58,6 +59,7 @@ public sealed class SettingsWindow : Window
         Switch(g, "Close the thumbnail after dragging it out", "Turn off to keep it in the corner after you drop it into another app.", S.CloseThumbnailAfterDrag, v => S.CloseThumbnailAfterDrag = v);
         Combo(g, "Thumbnail corner", new[] { ("Bottom left", (object)false), ("Bottom right", true) }, S.ThumbnailOnRight, v => S.ThumbnailOnRight = (bool)v);
         Combo(g, "Close the thumbnail after", new[] { ("Never", (object)0), ("10 s", 10), ("30 s", 30), ("1 min", 60) }, S.ThumbnailSeconds, v => S.ThumbnailSeconds = (int)v);
+        Switch(g, "Point out private details", "Looks for email addresses, card numbers and keys in each screenshot, and offers to hide them. Checked on this PC.", S.WarnPrivate, v => S.WarnPrivate = v);
         Switch(g, "Open the editor straight away", null, S.OpenEditorStraightAway, v => S.OpenEditorStraightAway = v);
 
         // Files
@@ -74,6 +76,7 @@ public sealed class SettingsWindow : Window
         Combo(g, "Image format", new[] { ("PNG", (object)"PNG"), ("JPEG", "JPEG") }, S.ImageFormat, v => S.ImageFormat = (string)v);
         Combo(g, "Keep history for", new[] { ("1 week", (object)7), ("1 month", 30), ("3 months", 90), ("Forever", 0) }, S.HistoryDays, v => S.HistoryDays = (int)v,
             hint: "Older captures are deleted from the history. Files saved to your folder are kept.");
+        Switch(g, "Search the words in captures", "Reads the text in each screenshot on this PC, so the history can find it.", S.SearchableText, v => { S.SearchableText = v; if (v) _ = _app.Index.Backfill(); else foreach (var i in _app.History.Items) i.Text = null; _app.History.SaveText(); });
         Row(g, "Open the captures folder", null, Quiet("Open folder", _app.OpenFolder));
 
         // Selecting

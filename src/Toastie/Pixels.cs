@@ -150,8 +150,14 @@ public sealed class Pixels
         var frame = enc is JpegBitmapEncoder ? Flatten(bmp, Colors.White) : bmp;
         enc.Frames.Add(BitmapFrame.Create(frame));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var fs = File.Create(path);
-        enc.Save(fs);
+        // Written whole, then swapped in: a full disk or a crash can't leave half a picture where a good one was.
+        var tmp = path + ".tmp";
+        try
+        {
+            using (var fs = File.Create(tmp)) enc.Save(fs);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { try { File.Delete(tmp); } catch { } throw; }
     }
 
     public static BitmapSource Flatten(BitmapSource bmp, Color background)

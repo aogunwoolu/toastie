@@ -312,9 +312,11 @@ public partial class EditorWindow : Window
     private void Zoom_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || ZoomBox.SelectedItem is not ComboBoxItem i || !IsLoaded) return;
-        var z = double.Parse((string)i.Tag, System.Globalization.CultureInfo.InvariantCulture);
-        Canvas.SetZoom(z == 0 ? null : z);
+        if (Level(i) is { } z) Canvas.SetZoom(z == 0 ? null : z);
     }
+
+    private static double? Level(ComboBoxItem i) =>
+        double.TryParse(i.Tag as string, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var z) ? z : null;
 
     private void ShowZoom()
     {
@@ -323,7 +325,7 @@ public partial class EditorWindow : Window
         if (Canvas.Zoom is null) ZoomBox.SelectedIndex = 0;
         else
         {
-            var match = ZoomBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => Math.Abs(double.Parse((string)i.Tag, System.Globalization.CultureInfo.InvariantCulture) - Canvas.Scale) < 0.01);
+            var match = ZoomBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => Level(i) is { } z && Math.Abs(z - Canvas.Scale) < 0.01);
             if (match is not null) ZoomBox.SelectedItem = match;
             else
             {
@@ -545,11 +547,15 @@ public partial class EditorWindow : Window
         var bmp = Render();
         try
         {
+            // The project first: it holds the original, which the next line replaces.
+            var project = History.PathFor(Item.Id, ".toastie");
+            _session.Save(project);
             Pixels.Save(bmp, Item.File, "PNG");
             Item.Width = bmp.PixelWidth;
             Item.Height = bmp.PixelHeight;
-            Item.Project = History.PathFor(Item.Id, ".toastie");
-            _session.Save(Item.Project);
+            Item.Project = project;
+            Item.Text = null; // cropped or covered words shouldn't still be found
+            _app.Index.Add(Item, isNew: false);
             if (_app.Settings.SaveToFolder || Item.SavedTo is not null) _app.Captures.SaveToFolder(Item);
             _app.History.Update(Item);
             Captures.CopyImage(Item, bmp, quiet: true);
@@ -567,12 +573,16 @@ public partial class EditorWindow : Window
     private void Copy_Click(object sender, RoutedEventArgs e)
     {
         var bmp = Render();
+        try
+        {
         Captures.CopyImage(Item, bmp, quiet: true);
         // Paste-as-file uses the history file, which is the unedited capture until you save: point it at this version.
         var tmp = Path.Combine(StorePackage.TempFolder, $"Screenshot {Item.Created:yyyy-MM-dd HH.mm.ss}.png");
         Pixels.Save(bmp, tmp, "PNG");
         var data = Clipboard.GetDataObject() as DataObject;
         if (data is not null) { data.SetFileDropList(new System.Collections.Specialized.StringCollection { tmp }); Clipboard.SetDataObject(data, true); }
+        }
+        catch (Exception ex) { App.Log(ex); Status.Text = "Couldn't copy. Another app may be using the clipboard."; return; }
         Status.Text = "Copied to the clipboard.";
         Announcer.Say("Copied to the clipboard.");
     }

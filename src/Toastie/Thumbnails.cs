@@ -68,6 +68,9 @@ public sealed class Thumbnails
         if (_shown.Contains(w) && w.IsLoaded) w.Dispatcher.BeginInvoke(() => Layout(animate: false), DispatcherPriority.Loaded);
     }
 
+    /// <summary>Asks, under the capture's thumbnail, whether to hide what was found in it.</summary>
+    public void OfferToHide(CaptureItem item, List<(string Kind, Rect Area)> found) => _shown.FirstOrDefault(w => w.Item == item)?.OfferToHide(found);
+
     private void Remember(CaptureItem item)
     {
         _closed.Remove(item);

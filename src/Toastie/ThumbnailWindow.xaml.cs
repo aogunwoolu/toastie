@@ -23,6 +23,7 @@ public partial class ThumbnailWindow : FloatingWindow
     private Point? _press;
     private bool _dragged;
     private StackPanel? _confirm;
+    private StackPanel? _private;
     private readonly DispatcherTimer _hideActions = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private ThumbnailActions? _actions;
     private bool _uploading;
@@ -318,8 +319,38 @@ public partial class ThumbnailWindow : FloatingWindow
         Announcer.Say(text);
     }
 
+    /// <summary>"Shows an email address and a key." with a button to hide them. It never hides anything by itself.</summary>
+    public void OfferToHide(List<(string Kind, Rect Area)> found)
+    {
+        if (_private is not null) return;
+        var kinds = found.GroupBy(f => f.Kind).Select(g => g.Count() == 1 ? (g.Key == "email address" ? "an " : "a ") + g.Key : $"{g.Count()} {g.Key}{(g.Key.EndsWith('s') ? "es" : "s")}").ToList();
+        var text = "Shows " + (kinds.Count > 1 ? string.Join(", ", kinds.Take(kinds.Count - 1)) + " and " + kinds[^1] : kinds[0]) + ".";
+        _private = new StackPanel { Margin = new Thickness(10, 8, 10, 10) };
+        var q = new TextBlock { Text = text, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        q.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var hide = new Button { Content = found.Count == 1 ? "Hide it" : "Hide them", Style = (Style)FindResource("Solid") };
+        var leave = new Button { Content = "Leave", Style = (Style)FindResource("Quiet"), Margin = new Thickness(6, 0, 0, 0) };
+        void Done() { Messages.Children.Remove(_private); _private = null; ShowMessages(); }
+        hide.Click += (_, _) =>
+        {
+            var ok = TextIndex.Hide(_app, Item, found.Select(f => f.Area).ToList());
+            Done();
+            if (ok) Refresh();
+            Say(ok ? (_app.Settings.CopyToClipboard ? "Hidden, and the clipboard has the safe version." : "Hidden.") : "Couldn't hide them. Open the editor to do it by hand.");
+        };
+        leave.Click += (_, _) => Done();
+        row.Children.Add(hide);
+        row.Children.Add(leave);
+        _private.Children.Add(q);
+        _private.Children.Add(row);
+        Messages.Children.Add(_private);
+        ShowMessages();
+        Announcer.Say(text);
+    }
+
     private void ShowMessages() =>
-        Messages.Visibility = Status.Visibility == Visibility.Visible || _confirm is not null ? Visibility.Visible : Visibility.Collapsed;
+        Messages.Visibility = Status.Visibility == Visibility.Visible || _confirm is not null || _private is not null ? Visibility.Visible : Visibility.Collapsed;
 
     public void Dismiss()
     {

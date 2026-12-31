@@ -62,6 +62,26 @@ public sealed class Recorder
 
     public async Task Start()
     {
+        try { await Begin(); }
+        catch (Exception ex)
+        {
+            // A device that won't open used to leave Toastie believing it was still recording.
+            App.Log(ex);
+            _stop = true;
+            Cleanup();
+            DeleteFiles();
+            Finished?.Invoke();
+            Notice.Show("Couldn't start recording.", ex.Message);
+        }
+    }
+
+    /// <summary>Room to finish the video as well as record it.</summary>
+    private const long EnoughSpace = 1024L * 1024 * 1024, TooLittleSpace = 400L * 1024 * 1024;
+    private static long FreeSpace() => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(History.Folder))!).AvailableFreeSpace;
+
+    private async Task Begin()
+    {
+        if (FreeSpace() < EnoughSpace) throw new IOException("There's less than 1 GB free on this drive. Free some space and try again.");
         var s = _app.Settings;
         var mon = MonitorAt((_area.Left + _area.Right) / 2, (_area.Top + _area.Bottom) / 2);
 
@@ -100,6 +120,7 @@ public sealed class Recorder
             HasSystemAudio = _system is not null, HasMicrophone = _mic is not null,
         };
 
+        KeepAwake(true);
         _clock.Start();
         _log = new InputLog(_info, _area, () => Elapsed);
         _log.Start();
@@ -131,16 +152,25 @@ public sealed class Recorder
         {
             var fps = _info.Fps;
             var tracks = (_system is not null ? 1 : 0) + (_mic is not null ? 1 : 0);
-            using var writer = new VideoWriter(raw, _area.Width, _area.Height, fps, tracks, Math.Clamp((long)(_area.Width * (long)_area.Height * fps * 0.35), 8_000_000, 80_000_000));
+            using var writer = new VideoWriter(raw, _area.Width, _area.Height, fps, tracks, Math.Clamp((long)(_area.Width * (long)_area.Height * fps * 0.35), 8_000_000, 80_000_000), crashProof: true);
             using var grab = new FrameGrabber(_area);
             var audioWritten = 0L; // stereo frames
             var buffer = new short[VideoWriter.AudioRate * 2];
             var frameLength = 1.0 / fps;
             var next = 0.0;
+            var noted = 0.0;
+            var notes = Path.ChangeExtension(raw, ".json");
+            _log!.SaveSoFar(notes, 0);
 
             while (!_stop)
             {
                 var t = Elapsed;
+                if (t - noted > 5)
+                {
+                    noted = t;
+                    _log!.SaveSoFar(notes, t);
+                    if (FreeSpace() < TooLittleSpace) throw new IOException("The drive is nearly full.");
+                }
                 if (Paused) { Thread.Sleep(15); continue; }
                 if (t < next) { Thread.Sleep(Math.Max(1, (int)((next - t) * 1000) - 1)); continue; }
                 if (t - next > frameLength * 2) { _droppedFrames++; next = t; }
@@ -172,9 +202,15 @@ public sealed class Recorder
         }
         catch (Exception ex)
         {
+            // Keep what there is: the file can be read up to here.
             App.Log(ex);
-            _app.Dispatcher.BeginInvoke(() => Notice.Show("Recording stopped.", "Windows' video encoder reported a problem. " + ex.Message));
-            _discard = true;
+            if (_info.Seconds <= 0) _info.Seconds = Elapsed;
+            _app.Dispatcher.BeginInvoke(() =>
+            {
+                if (_discard) return;
+                Notice.Show("Recording stopped early.", ex.Message + " Saving what was recorded.", 6);
+                _ = End(keep: true);
+            });
         }
         finally { _finished?.TrySetResult(); }
     }
@@ -277,7 +313,8 @@ public sealed class Recorder
         catch (Exception ex)
         {
             App.Log(ex);
-            Notice.Show("Couldn't finish the recording.", "The original is kept in the history, and Studio can try again. " + ex.Message);
+            Notice.Show("Couldn't finish the recording.", "The original is kept, and Toastie tries again next time it starts. " + ex.Message, 6);
+            try { File.Delete(output); } catch { } // half a video
         }
 
         var item = new CaptureItem
@@ -293,8 +330,66 @@ public sealed class Recorder
         if (_app.Settings.OpenStudioAfterRecording) _app.OpenStudio(item);
     }
 
+    /// <summary>
+    /// Finishes recordings that were cut off by a crash, a power cut or a full disk, and adds them to the history.
+    /// One that can't be read is renamed so it isn't tried again.
+    /// </summary>
+    public static async Task RecoverUnfinished(App app)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        foreach (var raw in app.History.UnfinishedRecordings())
+        {
+            if (app.Recording is not null) return; // next time; and it might be this one
+            var id = Path.GetFileName(raw)[..^".raw.mp4".Length];
+            var notes = Path.ChangeExtension(raw, ".json");
+            var output = History.PathFor(id, ".mp4");
+            try
+            {
+                var info = await Task.Run(() => Examine(raw, notes));
+                info.Save(notes);
+                var project = StudioProject.FromSettings(app.Settings, gif: false);
+                await VideoRenderer.Export(raw, info, project, output, null, CancellationToken.None);
+                await Task.Run(() => VideoRenderer.Poster(raw, info, project, Path.ChangeExtension(raw, ".poster.png")));
+                var item = new CaptureItem
+                {
+                    Id = id, Kind = CaptureKind.Recording, Created = File.GetCreationTime(raw), File = output, Raw = raw,
+                    Width = info.Width, Height = info.Height, Seconds = info.Seconds, Source = "Recording",
+                };
+                app.History.Add(item);
+                if (app.Settings.SaveToFolder) app.Captures.SaveToFolder(item);
+                app.Thumbnails.Add(item, quiet: true);
+                Notice.Show("Recovered a recording.", $"It was cut off before it was saved. {Format.Long(info.Seconds)} were kept.", 6);
+            }
+            catch (Exception ex)
+            {
+                App.Log(ex);
+                try { File.Delete(output); } catch { }
+                try { File.Move(raw, raw[..^4] + ".unreadable.mp4", overwrite: true); } catch { }
+            }
+        }
+    }
+
+    /// <summary>The recording's notes, with its true length and size read from the video itself.</summary>
+    private static RecordingInfo Examine(string raw, string notes)
+    {
+        RecordingInfo info;
+        try { info = File.Exists(notes) ? RecordingInfo.Load(notes) : new(); } catch { info = new(); }
+        using var video = new VideoReader(raw);
+        info.Width = video.Width;
+        info.Height = video.Height;
+        if (info.Fps <= 0) info.Fps = 30;
+        var frame = new byte[video.Width * video.Height * 4];
+        var last = 0L;
+        for (long t; (t = video.ReadFrame(frame)) >= 0;) last = t;
+        info.Seconds = last / (double)Media.Second + 1.0 / info.Fps;
+        if (info.Seconds < 0.5) throw new InvalidDataException("There's nothing in this recording.");
+        if (info.CameraFile is { } cam && !File.Exists(cam)) info.CameraFile = null;
+        return info;
+    }
+
     private void Cleanup()
     {
+        KeepAwake(false);
         _tick.Stop();
         _bar?.Close();
         _bar = null;
@@ -313,7 +408,7 @@ public sealed class Recorder
     private void DeleteFiles()
     {
         if (_id.Length == 0) return;
-        foreach (var ext in new[] { ".raw.mp4", ".raw.json", ".camera.mp4", ".mp4", ".gif" })
+        foreach (var ext in new[] { ".raw.mp4", ".raw.json", ".raw.json.tmp", ".raw.poster.png", ".camera.mp4", ".mp4", ".gif" })
         {
             try { File.Delete(History.PathFor(_id, ext)); } catch { }
         }

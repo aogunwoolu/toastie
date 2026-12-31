@@ -10,6 +10,12 @@ namespace Toastie;
 /// <summary>Windows API calls. Everything that isn't WPF lives here.</summary>
 public static class Native
 {
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+    [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+
+    /// <summary>Stops the PC sleeping or turning its screen off. Call from the same thread to turn it off again.</summary>
+    public static void KeepAwake(bool on) => SetThreadExecutionState(on ? 0x80000003 : 0x80000000);
+
     public const int WM_HOTKEY = 0x0312;
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_WIN = 0x8, MOD_NOREPEAT = 0x4000;
 

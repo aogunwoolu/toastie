@@ -44,7 +44,8 @@ public static class TextReader
         // Very large images are scaled down to what the engine accepts; small text is scaled up, which helps it a lot.
         var max = (double)WinOcr.OcrEngine.MaxImageDimension;
         var scale = Math.Min(max / image.Width, max / image.Height);
-        scale = Math.Min(scale, image.Height < 400 ? 2.0 : 1.0);
+        // Lone digits and small text are often missed at their own size, so anything up to about a laptop screen is doubled.
+        scale = Math.Min(scale, (long)image.Width * image.Height < 2_500_000 ? 2.0 : 1.0);
         var src = image;
         if (Math.Abs(scale - 1) > 0.01) src = Resize(image, scale);
 
@@ -123,6 +124,9 @@ public static class TextReader
         }
         return found;
     }
+
+    /// <summary>Kinds that are rarely a false alarm, worth pointing out without being asked.</summary>
+    public static bool IsCertain(string kind) => kind is "email address" or "card number" or "key";
 
     private static Rect Inflate(Rect r)
     {

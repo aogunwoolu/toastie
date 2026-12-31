@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace Toastie;
 
-public enum ShortcutAction { CaptureBar, Area, Screen, Window, Text, Record, Scrolling }
+public enum ShortcutAction { CaptureBar, Area, Screen, Window, Text, Record, Scrolling, PreviousArea }
 
 public sealed class Settings
 {
@@ -21,7 +21,16 @@ public sealed class Settings
         [ShortcutAction.Record] = "Ctrl+Shift+D6",
         [ShortcutAction.Window] = "",
         [ShortcutAction.Scrolling] = "",
+        [ShortcutAction.PreviousArea] = "",
     };
+
+    /// <summary>The last area captured, in screen pixels: left, top, right, bottom.</summary>
+    public int[]? LastArea { get; set; }
+
+    /// <summary>Read the words in screenshots so the history can be searched by them. On this PC only.</summary>
+    public bool SearchableText { get; set; } = true;
+    /// <summary>Point out emails, card numbers and keys in a new screenshot before it's shared.</summary>
+    public bool WarnPrivate { get; set; } = true;
 
     // After a capture
     public bool CopyToClipboard { get; set; } = true;

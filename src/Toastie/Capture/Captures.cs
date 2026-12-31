@@ -35,6 +35,24 @@ public sealed class Captures
         });
     }
 
+    /// <summary>The same area as last time, straight away: for before and after, or a picture every hour.</summary>
+    public async Task PreviousArea()
+    {
+        await Run(async () =>
+        {
+            var screens = Monitors();
+            if (S.LastArea is not { Length: 4 } a || new RECT(a[0], a[1], a[2], a[3]) is var r && (r.Width < 2 || r.Height < 2 || !screens.Any(m => m.Bounds.Left < r.Right && m.Bounds.Right > r.Left && m.Bounds.Top < r.Bottom && m.Bounds.Bottom > r.Top)))
+            {
+                Notice.Show("There's no last area yet.", "Capture an area first, then this repeats it.");
+                return;
+            }
+            if (!await Timer(r)) return;
+            using var _ = Clutter();
+            await Settle();
+            Deliver(ScreenGrab.Capture(r, S.IncludeCursor).ToBitmap(), "Area");
+        });
+    }
+
     private async Task Screenshot(bool windowMode)
     {
         await Run(async () =>
@@ -44,6 +62,11 @@ public sealed class Captures
             if (clutter is not null) await Settle();
             var sel = await Selector.Run(SelectPurpose.Screenshot, S, windowMode);
             if (sel is null) return;
+            if (sel.Window == IntPtr.Zero && !sel.WholeScreen)
+            {
+                S.LastArea = new[] { sel.Rect.Left, sel.Rect.Top, sel.Rect.Right, sel.Rect.Bottom };
+                S.Save();
+            }
 
             if (sel.Window != IntPtr.Zero && S.WindowBackground != "Desktop")
             {
@@ -75,7 +98,7 @@ public sealed class Captures
         var qr = TextReader.ReadQr(img);
         if (qr is not null)
         {
-            SetClipboardText(qr);
+            if (!SetClipboardText(qr)) return;
             Notice.Show("Copied the QR code.", qr.Length > 80 ? qr[..80] + "…" : qr);
             return;
         }
@@ -90,7 +113,17 @@ public sealed class Captures
             Notice.Show("No text found in that area.");
             return;
         }
-        SetClipboardText(result.Text);
+        if (TableReader.Find(result.Words) is { } table)
+        {
+            var data = new DataObject();
+            data.SetText(TableReader.ToText(table), TextDataFormat.UnicodeText);
+            data.SetData(DataFormats.Html, TableReader.ToClipboardHtml(table));
+            try { Clipboard.SetDataObject(data, true); }
+            catch (Exception ex) { App.Log(ex); Notice.Show("Couldn't copy to the clipboard.", "Another app is using it. Try again in a moment."); return; }
+            Notice.Show($"Copied a table, {table[0].Length} columns by {table.Length} rows.", "Paste it into a spreadsheet and each value gets its own cell.", 5);
+            return;
+        }
+        if (!SetClipboardText(result.Text)) return;
         var words = result.Words.Count;
         Notice.Show($"Copied {words} word{(words == 1 ? "" : "s")} from the screen.");
     }
@@ -158,6 +191,7 @@ public sealed class Captures
         }
         else if (S.SaveToFolder) SaveToFolder(item);
 
+        _app.Index.Add(item, isNew: true);
         if (item.Kind == CaptureKind.Screenshot && S.OpenEditorStraightAway) { _app.OpenEditor(item); return; }
         if (S.ShowThumbnail) _app.Thumbnails.Add(item);
         else if (S.CopyToClipboard) Announcer.Say("Copied to the clipboard.");
@@ -175,7 +209,11 @@ public sealed class Captures
                 _ => ".mp4",
             };
             var name = (item.Kind == CaptureKind.Screenshot ? "Screenshot " : "Recording ") + item.Created.ToString("yyyy-MM-dd HH.mm.ss") + ext;
-            var path = Path.Combine(S.SaveFolder, name);
+            // Saving an edited capture again replaces its own file. Anything else gets a name of its own, so two captures
+            // in the same second both survive.
+            var path = item.SavedTo is { } mine && File.Exists(mine) && Path.GetExtension(mine).Equals(ext, StringComparison.OrdinalIgnoreCase)
+                       && string.Equals(Path.GetDirectoryName(mine), Path.GetFullPath(S.SaveFolder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                ? mine : FreeName(Path.Combine(S.SaveFolder, name));
             if (item.Kind == CaptureKind.Screenshot && ext == ".jpg")
                 Pixels.Save(Pixels.Load(item.File).ToBitmap(), path, "JPEG");
             else
@@ -191,6 +229,15 @@ public sealed class Captures
             App.Log(ex);
             return false;
         }
+    }
+
+    /// <summary>The path itself, or with " (2)", " (3)" and so on if something is already there.</summary>
+    public static string FreeName(string path)
+    {
+        var free = path;
+        for (var n = 2; File.Exists(free); n++)
+            free = Path.Combine(Path.GetDirectoryName(path)!, $"{Path.GetFileNameWithoutExtension(path)} ({n}){Path.GetExtension(path)}");
+        return free;
     }
 
     public static string Shorten(string path)
@@ -236,13 +283,16 @@ public sealed class Captures
         catch { Notice.Show("Couldn't copy to the clipboard.", "Another app is using it. Try again in a moment."); }
     }
 
-    public static void SetClipboardText(string text)
+    /// <returns>False, having said so, if another app wouldn't let go of the clipboard.</returns>
+    public static bool SetClipboardText(string text)
     {
         for (var i = 0; i < 5; i++)
         {
-            try { Clipboard.SetText(text); return; }
+            try { Clipboard.SetText(text); return true; }
             catch { System.Threading.Thread.Sleep(40); }
         }
+        Notice.Show("Couldn't copy to the clipboard.", "Another app is using it. Try again in a moment.");
+        return false;
     }
 }
 

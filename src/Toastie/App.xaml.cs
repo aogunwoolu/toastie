@@ -43,6 +43,7 @@ public partial class App : Application
     public Recorder? Recording { get; private set; }
     public HashSet<ShortcutAction> FailedShortcuts { get; } = new();
     public UpdateInfo? Update { get; private set; }
+    public TextIndex Index { get; private set; } = null!;
     public bool IsQuitting { get; private set; }
 
     public static new App Current => (App)Application.Current;
@@ -50,7 +51,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        DispatcherUnhandledException += (_, args) => { Log(args.Exception); args.Handled = true; };
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log(args.Exception);
+            args.Handled = true;
+            // The capture overlay covers every screen. If something failed under it, take it down rather than leave the PC stuck.
+            foreach (var o in Windows.OfType<Capture.OverlayWindow>().ToList()) try { o.Abandon(); } catch { }
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) => { Log(args.Exception); args.SetObserved(); };
 
         var instance = InstanceMutexName;
 #if DEBUG
@@ -88,6 +96,7 @@ public partial class App : Application
         History = new History();
         Captures = new Captures(this);
         Cloud = new Uploads(this);
+        Index = new TextIndex(this);
         StartupEntry.Set(Settings.StartWithWindows);
 
         Palette.Apply(Resources);
@@ -105,6 +114,8 @@ public partial class App : Application
         var daily = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromHours(6) };
         daily.Tick += (_, _) => { History.Prune(Settings.HistoryDays); _ = CheckForUpdates(); };
         daily.Start();
+        _ = Index.Backfill();
+        _ = Recorder.RecoverUnfinished(this);
         _ = CheckForUpdates();
 
 #if DEBUG
@@ -270,6 +281,7 @@ public partial class App : Application
             case ShortcutAction.CaptureBar: OpenCaptureBar(); break;
             case ShortcutAction.Area: await Captures.Area(); break;
             case ShortcutAction.Window: await Captures.Window(); break;
+            case ShortcutAction.PreviousArea: await Captures.PreviousArea(); break;
             case ShortcutAction.Screen: await Captures.Screen(); break;
             case ShortcutAction.Text: await Captures.Text(); break;
             case ShortcutAction.Scrolling: await Captures.Scrolling(); break;
@@ -525,14 +537,17 @@ public partial class App : Application
     private async Task QuitAfterRecording()
     {
         if (Recording is { } r) await r.Stop();
+        for (var i = 0; Recording is not null && i < 600; i++) await Task.Delay(100); // already being saved: let it finish
+        Recording = null;
         Quit();
     }
 
     public void Quit()
     {
+        // Quitting saves a recording in progress. It used to throw it away.
+        if (Recording is not null) { _ = QuitAfterRecording(); return; }
         IsQuitting = true;
         CloseFlyout();
-        if (Recording is { } r) r.Discard();
         foreach (Window w in Windows.OfType<Window>().ToList()) w.Close();
         Shutdown();
     }
@@ -572,7 +587,9 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(Settings.Folder);
-            File.AppendAllText(Path.Combine(Settings.Folder, "toastie.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex}\n\n");
+            var path = Path.Combine(Settings.Folder, "toastie.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 1024 * 1024) File.Move(path, path + ".old", overwrite: true);
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex}\n\n");
         }
         catch { }
     }

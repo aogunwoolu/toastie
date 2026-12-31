@@ -50,10 +50,13 @@ public static class ScrollCapture
                 bar.ShowPreview(stitcher.Preview(), true);
             }
 
+            // Esc stops it too. The scrolled app has the keyboard, so ask Windows for the key.
+            bool Escape() => (Native.GetAsyncKeyState(0x1B) & 0x8000) != 0;
             var still = 0;
             var pinned = 0;
             while (!bar.Stopped && !bar.Cancelled)
             {
+                if (Escape()) { SetCursorPos(before.X, before.Y); return null; }
                 var frame = horizontal ? Transpose(next) : next;
                 var step = stitcher.Add(frame);
                 still = step == Step.End ? still + 1 : 0;
@@ -422,7 +425,7 @@ public static class ScrollCapture
             System.Windows.Automation.AutomationProperties.SetName(frame, "Preview of the capture so far");
             root.Children.Add(frame);
 
-            _status = new TextBlock { Text = "Scrolling. Keep the pointer still.", FontSize = 13, Margin = new Thickness(2, 8, 2, 0), TextWrapping = TextWrapping.Wrap };
+            _status = new TextBlock { Text = "Scrolling. Keep the pointer still. Esc cancels.", FontSize = 13, Margin = new Thickness(2, 8, 2, 0), TextWrapping = TextWrapping.Wrap };
             System.Windows.Documents.Typography.SetNumeralAlignment(_status, FontNumeralAlignment.Tabular);
             _status.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
             root.Children.Add(_status);

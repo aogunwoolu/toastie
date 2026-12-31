@@ -40,6 +40,7 @@ public partial class TrayFlyout : Window
         else
         {
             Captures.Children.Add(Row("Capture an area", Key(ShortcutAction.Area), () => _ = _app.Do(ShortcutAction.Area)));
+            if (s.LastArea is not null) Captures.Children.Add(Row("Capture the last area again", Key(ShortcutAction.PreviousArea), () => _ = _app.Do(ShortcutAction.PreviousArea)));
             Captures.Children.Add(Row("Capture a window", Key(ShortcutAction.Window), () => _ = _app.Do(ShortcutAction.Window)));
             Captures.Children.Add(Row("Capture the whole screen", Key(ShortcutAction.Screen), () => _ = _app.Do(ShortcutAction.Screen)));
             Captures.Children.Add(Row("Capture a scrolling page", Key(ShortcutAction.Scrolling), () => _ = _app.Do(ShortcutAction.Scrolling)));

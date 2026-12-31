@@ -24,13 +24,15 @@ public sealed class HistoryWindow : Window
     private readonly ListBox _list;
     private readonly TextBlock _summary;
     private readonly TextBlock _empty;
+    private readonly TextBox _search;
+    private readonly System.Windows.Threading.DispatcherTimer _searchDelay = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly ToggleButton _all, _shots, _videos;
     private Point? _press;
 
     public HistoryWindow()
     {
         Title = "Capture history";
-        Width = 1040; Height = 720; MinWidth = 560; MinHeight = 400;
+        Width = 1040; Height = 720; MinWidth = 720; MinHeight = 400;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         SetResourceReference(BackgroundProperty, "Paper");
         UseLayoutRounding = true;
@@ -39,16 +41,29 @@ public sealed class HistoryWindow : Window
 
         // Header: the title on the left, what to show on the right.
         var header = new Grid { Height = 70 };
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.SetResourceReference(Panel.BackgroundProperty, "Surface");
         var titles = new StackPanel { Margin = new Thickness(24, 0, 24, 0), VerticalAlignment = VerticalAlignment.Center };
         var title = new TextBlock { Text = "Capture history", FontSize = 20, FontWeight = FontWeights.SemiBold };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
-        _summary = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0) };
+        _summary = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         _summary.SetResourceReference(TextBlock.ForegroundProperty, "Ink2");
         titles.Children.Add(title);
         titles.Children.Add(_summary);
         header.Children.Add(titles);
         var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        Grid.SetColumn(chips, 1);
+        _search = new TextBox { Width = 230, FontSize = 13, Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Center, MaxLength = 200 };
+        System.Windows.Automation.AutomationProperties.SetName(_search, "Search the words in captures");
+        var hint = new TextBlock { Text = "Search the words in them", FontSize = 13, Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "Ink3");
+        _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); Fill(); };
+        _search.TextChanged += (_, _) => { hint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; _searchDelay.Stop(); _searchDelay.Start(); };
+        var box = new Grid { Margin = new Thickness(0, 0, 12, 0) };
+        box.Children.Add(_search);
+        box.Children.Add(hint);
+        if (_app.Settings.SearchableText) chips.Children.Add(box);
         _all = Chip("All", true);
         _shots = Chip("Screenshots", false);
         _videos = Chip("Recordings", false);
@@ -66,7 +81,7 @@ public sealed class HistoryWindow : Window
         // Footer: keyboard hints, three spaces apart, as on Brisket's shelf.
         var footer = new TextBlock
         {
-            Text = "Enter opens   Ctrl+C copies   P pins   U uploads   Delete removes   Drag a card into another app",
+            Text = "Ctrl+F searches   Enter opens   Ctrl+C copies   P pins   U uploads   Delete removes   Drag a card into another app",
             FontSize = 12, Margin = new Thickness(24, 8, 24, 10),
         };
         footer.SetResourceReference(TextBlock.ForegroundProperty, "Ink2");
@@ -100,7 +115,8 @@ public sealed class HistoryWindow : Window
         Content = root;
 
         _app.History.Changed += Fill;
-        Closed += (_, _) => _app.History.Changed -= Fill;
+        _app.Index.Read += Reread;
+        Closed += (_, _) => { _app.History.Changed -= Fill; _app.Index.Read -= Reread; _searchDelay.Stop(); };
         Fill();
         Loaded += (_, _) => { if (_list.Items.Count > 0) { _list.SelectedIndex = 0; (_list.ItemContainerGenerator.ContainerFromIndex(0) as UIElement)?.Focus(); } };
     }
@@ -116,11 +132,26 @@ public sealed class HistoryWindow : Window
         return c;
     }
 
+    /// <summary>More captures have been read while a search is showing.</summary>
+    private void Reread() { if (_search.Text.Trim().Length > 0) { _searchDelay.Stop(); _searchDelay.Start(); } }
+
+    /// <summary>Every word typed has to be somewhere in the picture, its window title or its date.</summary>
+    public static bool Matches(CaptureItem i, string search) =>
+        search.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w =>
+            (i.Text?.Contains(w, StringComparison.CurrentCultureIgnoreCase) ?? false)
+            || i.Source.Contains(w, StringComparison.CurrentCultureIgnoreCase)
+            || i.Created.ToString("d MMMM yyyy dddd").Contains(w, StringComparison.CurrentCultureIgnoreCase));
+
     private void Fill()
     {
         var items = _app.History.Items.Where(i => i.Exists).OrderByDescending(i => i.Created).ToList();
         if (_shots?.IsChecked == true) items = items.Where(i => !i.IsVideo).ToList();
         if (_videos?.IsChecked == true) items = items.Where(i => i.IsVideo).ToList();
+        var search = _search.Text.Trim();
+        if (search.Length > 0) items = items.Where(i => Matches(i, search)).ToList();
+        _empty.Text = search.Length == 0
+            ? $"Nothing captured yet. Press {Shortcuts.Display(_app.Settings.Shortcuts.GetValueOrDefault(ShortcutAction.Area, ""))} to capture an area."
+            : $"No capture has \"{search}\" in it." + (_app.Index.Waiting > 0 ? $" Still reading {_app.Index.Waiting}." : "");
         _list.Items.Clear();
         foreach (var i in items) _list.Items.Add(i);
         _empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -305,7 +336,9 @@ public sealed class HistoryWindow : Window
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _search.Text.Length > 0) { _search.Text = ""; e.Handled = true; return; }
         if (e.Key == Key.Escape) { Close(); e.Handled = true; return; }
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { _search.Focus(); _search.SelectAll(); e.Handled = true; return; }
         base.OnKeyDown(e);
     }
 }

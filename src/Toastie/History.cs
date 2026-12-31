@@ -29,6 +29,8 @@ public sealed class CaptureItem
     public string? SavedTo { get; set; }
     public string? Link { get; set; }
     public string Source { get; set; } = "";
+    /// <summary>Words read from the picture, for searching. Null until it has been read.</summary>
+    public string? Text { get; set; }
 
     [JsonIgnore] public bool IsVideo => Kind != CaptureKind.Screenshot;
     [JsonIgnore] public bool Exists => System.IO.File.Exists(File);
@@ -82,8 +84,44 @@ public sealed class History
                 ? JsonSerializer.Deserialize<List<CaptureItem>>(System.IO.File.ReadAllText(IndexPath)) ?? new()
                 : new();
         }
-        catch { _items = new(); }
+        catch (Exception ex)
+        {
+            // Damaged: keep it aside, and list the pictures that are still in the folder rather than losing sight of them.
+            App.Log(ex);
+            try { System.IO.File.Move(IndexPath, $"{IndexPath}.{DateTime.Now:yyyyMMdd-HHmmss}.damaged", overwrite: true); } catch { }
+            _items = Rebuild();
+        }
         _items.RemoveAll(i => !i.Exists);
+    }
+
+    private static List<CaptureItem> Rebuild()
+    {
+        var items = new List<CaptureItem>();
+        foreach (var f in Directory.EnumerateFiles(Folder, "*.png"))
+        {
+            var id = Path.GetFileNameWithoutExtension(f);
+            if (!DateTime.TryParseExact(id, "yyyyMMdd-HHmmss-fff", null, System.Globalization.DateTimeStyles.None, out var created)) continue;
+            try
+            {
+                using var fs = System.IO.File.OpenRead(f);
+                var frame = BitmapDecoder.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+                var project = PathFor(id, ".toastie");
+                items.Add(new CaptureItem
+                {
+                    Id = id, Created = created, File = f, Width = frame.PixelWidth, Height = frame.PixelHeight, Source = "Screenshot",
+                    Project = System.IO.File.Exists(project) ? project : null,
+                });
+            }
+            catch { } // not a picture we can read
+        }
+        return items;
+    }
+
+    /// <summary>Recordings on disk that never reached the history, because Toastie or the PC stopped first.</summary>
+    public List<string> UnfinishedRecordings()
+    {
+        var known = _items.Select(i => i.Id).ToHashSet();
+        return Directory.EnumerateFiles(Folder, "*.raw.mp4").Where(f => !known.Contains(Path.GetFileName(f)[..^".raw.mp4".Length])).ToList();
     }
 
     public IReadOnlyList<CaptureItem> Items => _items;
@@ -176,14 +214,22 @@ public sealed class History
 
     private void Save()
     {
+        Write();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Saves without telling the windows, for words read in the background.</summary>
+    public void SaveText() => Write();
+
+    private void Write()
+    {
         try
         {
             var tmp = IndexPath + ".tmp";
             System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(_items, new JsonSerializerOptions { WriteIndented = true }));
             System.IO.File.Move(tmp, IndexPath, overwrite: true);
         }
-        catch { }
-        Changed?.Invoke();
+        catch (Exception ex) { App.Log(ex); }
     }
 }
 

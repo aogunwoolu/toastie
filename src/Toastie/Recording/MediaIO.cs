@@ -36,13 +36,16 @@ public sealed class VideoWriter : IDisposable
     public int Width => _width;
     public int Height => _height;
 
-    public VideoWriter(string path, int width, int height, int fps, int audioTracks, long bitrate = 0)
+    public VideoWriter(string path, int width, int height, int fps, int audioTracks, long bitrate = 0, bool crashProof = false)
     {
         Media.Start();
         _width = width;
         _height = height;
         _fps = fps;
-        using var attrs = MediaFactory.MFCreateAttributes(2);
+        using var attrs = MediaFactory.MFCreateAttributes(3);
+        // Fragmented MP4: written in pieces that each stand alone, so everything up to a crash can still be read.
+        // An ordinary MP4 is unreadable until it has been finished.
+        if (crashProof) attrs.Set(new Guid("150ff23f-4abc-478b-ac4f-e1916fba1cca"), new Guid("9ba876f1-419f-4b77-a1e0-35959d9d4004"));
         attrs.Set(SinkWriterAttributeKeys.ReadwriteEnableHardwareTransforms, 1u);
         attrs.Set(SinkWriterAttributeKeys.DisableThrottling, 1u);
         _writer = MediaFactory.MFCreateSinkWriterFromURL(path, null!, attrs);

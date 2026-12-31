@@ -77,6 +77,15 @@ public sealed class InputLog : IDisposable
 
     public bool Paused { get; set; }
 
+    /// <summary>Saves what's been noted so far, so a recording cut short by a crash still has its pointer and clicks.</summary>
+    public void SaveSoFar(string path, double seconds)
+    {
+        string json;
+        lock (_lock) { _info.Seconds = seconds; json = JsonSerializer.Serialize(_info); }
+        File.WriteAllText(path + ".tmp", json);
+        File.Move(path + ".tmp", path, overwrite: true);
+    }
+
     /// <summary>Called once per frame from the recording thread.</summary>
     public void SampleCursor(double t)
     {
