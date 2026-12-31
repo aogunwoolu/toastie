@@ -31,6 +31,7 @@ public sealed class VideoRenderer : IDisposable
     private readonly List<ZoomSpan> _zooms;
     private D.Image? _bgImage;
     private readonly double _scale;
+    private readonly Private.Covers? _covers;
 
     public int SourceWidth => _video.Width;
     public int SourceHeight => _video.Height;
@@ -46,6 +47,7 @@ public sealed class VideoRenderer : IDisposable
         SourceSeconds = info.Seconds > 0 ? info.Seconds : _video.Duration / (double)Media.Second;
         _cur = new byte[_video.Width * _video.Height * 4];
         _peek = new byte[_cur.Length];
+        _covers = Private.Covers.For(raw, project);
         if (project.ShowCamera && info.CameraFile is { } cam && System.IO.File.Exists(cam))
         {
             try
@@ -131,19 +133,27 @@ public sealed class VideoRenderer : IDisposable
 
     // Frames
 
+    /// <summary>The next frame of the recording, with anything private already covered. Nothing else reads the picture.</summary>
+    private double Next(byte[] into)
+    {
+        var time = _video.ReadFrame(into);
+        _covers?.Apply(into, _video.Width, _video.Height, time);
+        return Ticks(time);
+    }
+
     private void Frame(double t)
     {
         if (_curTime < 0 || t < _curTime - 0.001 || t > _curTime + 1.5)
         {
             _video.Seek((long)(Math.Max(0, t - 0.05) * Media.Second));
-            _curTime = Ticks(_video.ReadFrame(_cur));
-            _peekTime = Ticks(_video.ReadFrame(_peek));
+            _curTime = Next(_cur);
+            _peekTime = Next(_peek);
         }
         while (_peekTime >= 0 && _peekTime <= t + 0.0005)
         {
             (_cur, _peek) = (_peek, _cur);
             _curTime = _peekTime;
-            _peekTime = Ticks(_video.ReadFrame(_peek));
+            _peekTime = Next(_peek);
         }
     }
 
@@ -213,6 +223,33 @@ public sealed class VideoRenderer : IDisposable
         return new D.RectangleF((float)vx, (float)vy, (float)vw, (float)vh);
     }
 
+    /// <summary>Where the recording goes in the finished picture: fitted inside the padding.</summary>
+    private D.RectangleF Content()
+    {
+        var pad = (_p.Background == "None" ? 0 : _p.Padding) * _scale;
+        double aw = OutWidth - pad * 2, ah = OutHeight - pad * 2;
+        var k = Math.Min(aw / SourceWidth, ah / SourceHeight);
+        return new((float)((OutWidth - SourceWidth * k) / 2), (float)((OutHeight - SourceHeight * k) / 2), (float)(SourceWidth * k), (float)(SourceHeight * k));
+    }
+
+    /// <summary>Where an area of the recording is in the finished picture at a time, zoom and all.</summary>
+    public System.Windows.Rect ToPicture(System.Windows.Rect r, double t)
+    {
+        var (c, v) = (Content(), View(t));
+        double kx = c.Width / v.Width, ky = c.Height / v.Height;
+        return new(c.X + (r.X - v.X) * kx, c.Y + (r.Y - v.Y) * ky, r.Width * kx, r.Height * ky);
+    }
+
+    /// <summary>The other way: where a point in the finished picture is in the recording.</summary>
+    public System.Windows.Point FromPicture(System.Windows.Point p, double t)
+    {
+        var (c, v) = (Content(), View(t));
+        return new(v.X + (p.X - c.X) * v.Width / c.Width, v.Y + (p.Y - c.Y) * v.Height / c.Height);
+    }
+
+    /// <summary>The time of the recording's frame shown at a moment, in 100 ns units.</summary>
+    public long FrameTime(double t) { Frame(t); return (long)Math.Round(_curTime * Media.Second); }
+
     private static double Ease(double x)
     {
         x = Math.Clamp(x, 0, 1);
@@ -244,11 +281,7 @@ public sealed class VideoRenderer : IDisposable
                 default: g.Clear(D.Color.Black); break;
             }
 
-            // The recording, fitted inside the padding.
-            var pad = (_p.Background == "None" ? 0 : _p.Padding) * _scale;
-            double aw = OutWidth - pad * 2, ah = OutHeight - pad * 2;
-            var k = Math.Min(aw / SourceWidth, ah / SourceHeight);
-            var content = new D.RectangleF((float)((OutWidth - SourceWidth * k) / 2), (float)((OutHeight - SourceHeight * k) / 2), (float)(SourceWidth * k), (float)(SourceHeight * k));
+            var content = Content();
             var view = View(t);
             var radius = (float)(_p.Radius * _scale);
 
@@ -461,6 +494,12 @@ public sealed class VideoRenderer : IDisposable
     {
         await Task.Run(() =>
         {
+            if (p.HidePrivate && !Private.Covers.IsReady(raw, p))
+            {
+                var all = progress;
+                Private.Covers.Prepare(raw, p, all is null ? null : new Share(all, 0, 0.6), cancel);
+                if (all is not null) progress = new Share(all, 0.6, 0.4);
+            }
             using var r = new VideoRenderer(raw, info, p);
             var length = p.Length(r.SourceSeconds);
             var frame = new byte[r.OutWidth * r.OutHeight * 4];
@@ -513,9 +552,16 @@ public sealed class VideoRenderer : IDisposable
         }, cancel);
     }
 
+    /// <summary>Part of a longer job's progress.</summary>
+    private sealed class Share(IProgress<double> whole, double from, double size) : IProgress<double>
+    {
+        public void Report(double value) => whole.Report(from + value * size);
+    }
+
     /// <summary>A still of the first frame, for thumbnails.</summary>
     public static void Poster(string raw, RecordingInfo info, StudioProject p, string path)
     {
+        Private.Covers.Prepare(raw, p, null, default);
         using var r = new VideoRenderer(raw, info, p, previewWidth: 640);
         var frame = new byte[r.OutWidth * r.OutHeight * 4];
         r.Compose(p.ToSource(0, r.SourceSeconds), frame);
