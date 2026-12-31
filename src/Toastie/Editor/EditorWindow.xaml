@@ -210,8 +210,7 @@
         </Border>
 
         <!-- Canvas -->
-        <Grid Background="{DynamicResource DotCanvas}">
-            <Rectangle Fill="{DynamicResource CanvasFade}" IsHitTestVisible="False" />
+        <Grid Background="{DynamicResource Paper}">
             <Image x:Name="FramePreview" Stretch="Uniform" Margin="40" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" />
             <e:EditorCanvas x:Name="Canvas" />
             <Canvas x:Name="Overlay">

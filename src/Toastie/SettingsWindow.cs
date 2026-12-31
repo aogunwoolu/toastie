@@ -80,6 +80,7 @@ public sealed class SettingsWindow : Window
         g = Section("Selecting");
         Switch(g, "Freeze the screen while selecting", "Keeps menus and hover effects still while you pick an area.", S.FreezeScreen, v => S.FreezeScreen = v, first: true);
         Switch(g, "Show the magnifier", "Pixels, coordinates and the colour under the pointer. C copies the colour.", S.ShowMagnifier, v => S.ShowMagnifier = v);
+        Switch(g, "Show measurements", "Puts the width and height along the edges of the selection.", S.ShowMeasurements, v => S.ShowMeasurements = v);
         Switch(g, "Include the cursor", null, S.IncludeCursor, v => S.IncludeCursor = v);
         Switch(g, "Hide desktop icons and wallpaper", "Only while capturing. Nothing in Windows is changed.", S.HideDesktopIcons, v => { S.HideDesktopIcons = v; S.HideWallpaper = v; });
         Combo(g, "Timer", new[] { ("Off", (object)0), ("3 s", 3), ("5 s", 5), ("10 s", 10) }, S.TimerSeconds, v => S.TimerSeconds = (int)v);
@@ -88,7 +89,7 @@ public sealed class SettingsWindow : Window
         // Window captures
         g = Section("Window captures");
         Combo(g, "Background", new[] { ("As it is on screen", (object)"Desktop"), ("Transparent", "Transparent"), ("Plain colour", "Colour"), ("Your wallpaper", "Wallpaper") },
-            S.WindowBackground, v => S.WindowBackground = (string)v, first: true, hint: "Transparent and plain backgrounds hide whatever is behind the window.");
+            S.WindowBackground, v => S.WindowBackground = (string)v, first: true, wide: true, hint: "Transparent and plain backgrounds hide whatever is behind the window.");
         Switch(g, "Add a shadow", null, S.WindowShadow, v => S.WindowShadow = v);
 
         // Recording

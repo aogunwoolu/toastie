@@ -42,6 +42,8 @@ public sealed class Settings
     // Selecting
     public bool FreezeScreen { get; set; } = true;
     public bool ShowMagnifier { get; set; } = true;
+    /// <summary>Width and height along the edges of the selection, instead of the size label.</summary>
+    public bool ShowMeasurements { get; set; }
     public bool IncludeCursor { get; set; }
     public bool PlaySound { get; set; }
     public int TimerSeconds { get; set; }

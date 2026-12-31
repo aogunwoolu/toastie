@@ -50,6 +50,8 @@ public sealed class Timeline : FrameworkElement
     private double Width0 => Math.Max(1, ActualWidth - Side * 2);
     private double X(double t) => Side + t / Math.Max(0.001, Length) * Width0;
     private double T(double x) => Math.Clamp((x - Side) / Width0 * Length, 0, Length);
+    /// <summary>Where a zoom ends on the timeline. A saved project can hold one that outlasts the recording.</summary>
+    private double ZoomRight(ZoomSpan z) => X(Math.Min(z.End, Length));
     private double OutPoint => Project.Out < 0 ? Length : Project.Out;
 
     public void SetPlayhead(double t)
@@ -90,7 +92,7 @@ public sealed class Timeline : FrameworkElement
             var x = Math.Round(X(t)) + 0.5;
             dc.DrawLine(new Pen(line, 1), new Point(x, Ruler - 6), new Point(x, Ruler));
             var ft = new FormattedText(Format.Duration(t), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Ui, 12, ink2, ppd);
-            dc.DrawText(ft, new Point(x + 3, 5));
+            dc.DrawText(ft, new Point(Math.Min(x + 3, ActualWidth - ft.Width - 2), 5)); // the last one stays inside
         }
 
         // Video track: thumbnails, then hatching over cut parts and outside the in and out points.
@@ -130,7 +132,8 @@ public sealed class Timeline : FrameworkElement
         for (var i = 0; i < Project.Zooms.Count; i++)
         {
             var z = Project.Zooms[i];
-            var r = new Rect(X(z.Start), ZoomTop, Math.Max(6, X(z.End) - X(z.Start)), ZoomHeight);
+            var left = Math.Min(X(z.Start), X(Length) - 6);
+            var r = new Rect(left, ZoomTop, Math.Max(6, ZoomRight(z) - left), ZoomHeight);
             dc.DrawRoundedRectangle(paper, new Pen(i == SelectedZoom ? ink : ink2, i == SelectedZoom ? 2 : 1), r, 4, 4);
             var label = new FormattedText($"{z.Scale:0.#}×", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Ui, 12, ink, ppd);
             if (label.Width + 12 < r.Width) dc.DrawText(label, new Point(r.X + 6, r.Y + (ZoomHeight - label.Height) / 2));
@@ -205,14 +208,14 @@ public sealed class Timeline : FrameworkElement
         }
         else if (p.Y >= ZoomTop && p.Y <= ZoomTop + ZoomHeight)
         {
-            var i = Project.Zooms.FindIndex(z => p.X >= X(z.Start) - 6 && p.X <= X(z.End) + 6);
+            var i = Project.Zooms.FindIndex(z => p.X >= X(z.Start) - 6 && p.X <= ZoomRight(z) + 6);
             SelectedZoom = i;
             SelectedSegment = -1;
             SelectionChanged?.Invoke();
             if (i >= 0)
             {
                 var z = Project.Zooms[i];
-                _drag = Math.Abs(p.X - X(z.Start)) <= 6 ? Drag.ZoomStart : Math.Abs(p.X - X(z.End)) <= 6 ? Drag.ZoomEnd : Drag.ZoomMove;
+                _drag = Math.Abs(p.X - X(z.Start)) <= 6 ? Drag.ZoomStart : Math.Abs(p.X - ZoomRight(z)) <= 6 ? Drag.ZoomEnd : Drag.ZoomMove;
                 _grab = t - z.Start;
                 InvalidateVisual();
                 return;
@@ -240,12 +243,12 @@ public sealed class Timeline : FrameworkElement
             case Drag.ZoomMove when SelectedZoom >= 0:
                 Edit();
                 var z = Project.Zooms[SelectedZoom];
-                var len = z.End - z.Start;
+                var len = Math.Min(z.End - z.Start, Length);
                 z.Start = Math.Clamp(t - _grab, 0, Length - len);
                 z.End = z.Start + len;
                 break;
             case Drag.ZoomStart when SelectedZoom >= 0: Edit(); Project.Zooms[SelectedZoom].Start = Math.Min(t, Project.Zooms[SelectedZoom].End - 0.3); break;
-            case Drag.ZoomEnd when SelectedZoom >= 0: Edit(); Project.Zooms[SelectedZoom].End = Math.Max(t, Project.Zooms[SelectedZoom].Start + 0.3); break;
+            case Drag.ZoomEnd when SelectedZoom >= 0: Edit(); Project.Zooms[SelectedZoom].End = Math.Min(Length, Math.Max(t, Project.Zooms[SelectedZoom].Start + 0.3)); break;
         }
         InvalidateVisual();
     }
@@ -282,7 +285,7 @@ public sealed class Timeline : FrameworkElement
     public void AddZoom()
     {
         Editing?.Invoke();
-        var start = Playhead;
+        var start = Math.Max(0, Math.Min(Playhead, Length - 0.3));
         var end = Math.Min(Length, start + 2.5);
         Project.Zooms.Add(new ZoomSpan { Start = start, End = end, Scale = Project.ZoomLevel });
         Project.Zooms.Sort((a, b) => a.Start.CompareTo(b.Start));

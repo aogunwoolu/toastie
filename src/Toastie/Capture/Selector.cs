@@ -402,14 +402,21 @@ public sealed class Selector
         return new RECT(Math.Max(left, r.Left), Math.Max(top, r.Top), Math.Min(right, r.Right), Math.Min(bottom, r.Bottom));
     }
 
-    /// <summary>Index of the handle under a point (24x24 hit area each), or -1.</summary>
+    /// <summary>Index of the handle under a point, or -1: 24x24 at each corner, and 12 wide along the whole of each edge.</summary>
     public int HandleAt(RECT r, POINT p)
     {
         var scale = Native.MonitorAt(p.X, p.Y).Scale;
         var half = (int)Math.Round(12 * scale);
         var pts = HandlePoints(r);
         for (var i = 0; i < pts.Length; i++)
-            if (Math.Abs(p.X - pts[i].X) <= half && Math.Abs(p.Y - pts[i].Y) <= half) return i;
+            if (i % 2 == 0 && Math.Abs(p.X - pts[i].X) <= half && Math.Abs(p.Y - pts[i].Y) <= half) return i;
+        var edge = half / 2;
+        var alongX = p.X > r.Left && p.X < r.Right;
+        var alongY = p.Y > r.Top && p.Y < r.Bottom;
+        if (alongX && Math.Abs(p.Y - r.Top) <= edge) return 1;
+        if (alongY && Math.Abs(p.X - r.Right) <= edge) return 3;
+        if (alongX && Math.Abs(p.Y - r.Bottom) <= edge) return 5;
+        if (alongY && Math.Abs(p.X - r.Left) <= edge) return 7;
         return -1;
     }
 

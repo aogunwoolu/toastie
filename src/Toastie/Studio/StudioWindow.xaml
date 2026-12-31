@@ -74,8 +74,7 @@
         </Border>
 
         <!-- Preview -->
-        <Grid Background="{DynamicResource DotCanvas}">
-            <Rectangle Fill="{DynamicResource CanvasFade}" IsHitTestVisible="False" />
+        <Grid Background="{DynamicResource Paper}">
             <Border x:Name="PreviewFrame" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="40" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Preview" />
             </Border>

@@ -362,7 +362,7 @@ public partial class StudioWindow : Window
             var r = new RadioButton
             {
                 Style = (Style)FindResource("Swatch"), GroupName = "StudioBg", ToolTip = name,
-                Background = hex is null ? (Brush)FindResource("DotCanvas") : new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)),
+                Background = hex is null ? (Brush)FindResource("Checker") : new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)),
                 IsChecked = hex is null ? _p.Background == "None" : _p.Background == "Colour" && string.Equals(_p.Colour, hex, StringComparison.OrdinalIgnoreCase),
             };
             System.Windows.Automation.AutomationProperties.SetName(r, name);

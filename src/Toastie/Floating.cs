@@ -238,7 +238,7 @@ public sealed class DragGhost : FloatingWindow
         SizeToContent = SizeToContent.Height;
         var img = new Image { Source = image, Stretch = Stretch.Uniform, MaxHeight = 140 };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        Content = new Border { Padding = new Thickness(4), Child = img };
+        Content = img;
         Title = "Dragging capture";
     }
 

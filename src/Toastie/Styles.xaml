@@ -10,7 +10,7 @@
     <SolidColorBrush x:Key="Line" Color="#E2E2E2" />
     <SolidColorBrush x:Key="Ink" Color="#111111" />
     <SolidColorBrush x:Key="Ink2" Color="#5E5E5E" />
-    <SolidColorBrush x:Key="Ink3" Color="#8C8C8C" />
+    <SolidColorBrush x:Key="Ink3" Color="#6E6E6E" />
     <SolidColorBrush x:Key="Selected" Color="#111111" />
 
     <!-- The one colour in Toastie's chrome: the dot in the recording bar. -->
@@ -312,6 +312,40 @@
         </Setter>
     </Style>
 
+    <!-- A word that's on or off, or one of a set, like Brisket's tabs: ink and an underline when on. -->
+    <Style x:Key="WordToggle" TargetType="ToggleButton">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingSmall}" />
+        <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Margin" Value="1,0" />
+        <Setter Property="Padding" Value="9,0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bg" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <Grid>
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ContentPresenter.Resources><Style TargetType="TextBlock" /></ContentPresenter.Resources>
+                            </ContentPresenter>
+                            <Rectangle x:Name="Line" Height="2" VerticalAlignment="Bottom" Margin="0,0,0,2" Fill="{DynamicResource Selected}" Visibility="Hidden" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Line}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                            <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 32x32 glyph button. Content is a Segoe Fluent Icons character, or a Path drawn with a 1px stroke. -->
     <Style x:Key="IconButton" TargetType="Button">
         <Setter Property="Cursor" Value="Hand" />
@@ -387,7 +421,7 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingSmall}" />
         <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-        <Setter Property="MinWidth" Value="56" />
+        <Setter Property="MinWidth" Value="72" />
         <Setter Property="Height" Value="48" />
         <Setter Property="Margin" Value="1,0" />
         <Setter Property="Template">

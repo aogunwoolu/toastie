@@ -144,8 +144,9 @@ public sealed class OverlayWindow : Window
                 var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(r));
                 dc.DrawGeometry(scrim, null, outside);
                 Edge(dc, r, light, dark);
-                if (_s.ShowHandles) Handles(dc, h);
-                if (_s.Rect is not null || _s.Mode == Selector.Modes.Window) SizeLabel(dc, r, h);
+                Brackets(dc, r);
+                if (_s.Settings.ShowMeasurements && _s.Rect is not null && r.Width >= 72 && r.Height >= 56 && MeasureAt(r) is { } at) Measure(dc, r, h, at.X, at.Y);
+                else if (_s.Rect is not null || _s.Mode == Selector.Modes.Window) SizeLabel(dc, r, h);
             }
             else
             {
@@ -187,17 +188,103 @@ public sealed class OverlayWindow : Window
             H(dark, -1, 0, x - gap); H(light, 0, 0, x - gap); H(dark, -1, x + gap, ActualWidth); H(light, 0, x + gap, ActualWidth);
         }
 
-        private void Handles(DrawingContext dc, RECT r)
+        /// <summary>
+        /// A bold bracket at each corner, like the Area icon on the capture bar. They sit outside the selection so
+        /// they never cover what's being captured, and move inside only where the screen ends.
+        /// </summary>
+        private void Brackets(DrawingContext dc, Rect r)
         {
-            var fill = Palette.Brush("Surface");
-            var pen = new Pen(Palette.Brush("Ink"), 1);
-            foreach (var p in Selector.HandlePoints(r))
+            const double thick = 3, off = 2.5, inset = 2.5;
+            // A selection that carries on onto another monitor has no corner here, so that side isn't pulled in.
+            var left = r.Left >= -0.5 ? Math.Max(inset, r.Left - off) : r.Left - off;
+            var top = r.Top >= -0.5 ? Math.Max(inset, r.Top - off) : r.Top - off;
+            var right = r.Right <= ActualWidth + 0.5 ? Math.Min(ActualWidth - inset, r.Right + off) : r.Right + off;
+            var bottom = r.Bottom <= ActualHeight + 0.5 ? Math.Min(ActualHeight - inset, r.Bottom + off) : r.Bottom + off;
+            var arm = Math.Min(22, Math.Min(right - left, bottom - top) / 3);
+            if (arm < 4) return;
+
+            var g = new StreamGeometry();
+            using (var c = g.Open())
             {
-                var c = Local(p.X, p.Y);
-                dc.DrawRectangle(fill, pen, new Rect(Math.Round(c.X) - 4 + 0.5, Math.Round(c.Y) - 4 + 0.5, 8, 8));
+                void Corner(double x, double y, double dx, double dy)
+                {
+                    c.BeginFigure(new Point(x, y + dy * arm), false, false);
+                    c.LineTo(new Point(x, y), true, false);
+                    c.LineTo(new Point(x + dx * arm, y), true, false);
+                }
+                Corner(left, top, 1, 1);
+                Corner(right, top, -1, 1);
+                Corner(right, bottom, -1, -1);
+                Corner(left, bottom, 1, -1);
             }
+            g.Freeze();
+            dc.DrawGeometry(null, Cap(Color.FromRgb(0x11, 0x11, 0x11), thick + 2), g);
+            dc.DrawGeometry(null, Cap(Colors.White, thick), g);
         }
 
+        private static Pen Cap(Color colour, double width)
+        {
+            var pen = new Pen(new SolidColorBrush(colour), width) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square, LineJoin = PenLineJoin.Miter };
+            pen.Freeze();
+            return pen;
+        }
+
+        /// <summary>
+        /// Where the two measuring lines go: above and to the right, or the other side when there's no room. Null when
+        /// the selection fills the screen, where they'd cover the capture; the size label is used instead.
+        /// </summary>
+        private Point? MeasureAt(Rect r)
+        {
+            const double away = 22, room = 34;
+            double? y = r.Top >= room ? r.Top - away : ActualHeight - r.Bottom >= room ? r.Bottom + away : null;
+            double? x = ActualWidth - r.Right >= room ? r.Right + away : r.Left >= room ? r.Left - away : null;
+            return x is { } px && y is { } py ? new Point(px, py) : null;
+        }
+
+        /// <summary>Width and height in physical pixels, on lines along the selection like a technical drawing.</summary>
+        private void Measure(DrawingContext dc, Rect r, RECT physical, double x, double y)
+        {
+            const double tick = 5;
+            var wide = Number(physical.Width);
+            var tall = Number(physical.Height);
+            var mid = new Point((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+            var gapX = wide.Width / 2 + 8;
+            var gapY = tall.Height / 2 + 5;
+
+            var g = new StreamGeometry();
+            using (var c = g.Open())
+            {
+                void Line(double x1, double y1, double x2, double y2) { c.BeginFigure(new Point(x1, y1), false, false); c.LineTo(new Point(x2, y2), true, false); }
+                Line(r.Left, y - tick, r.Left, y + tick);
+                Line(r.Left, y, mid.X - gapX, y);
+                Line(mid.X + gapX, y, r.Right, y);
+                Line(r.Right, y - tick, r.Right, y + tick);
+                Line(x - tick, r.Top, x + tick, r.Top);
+                Line(x, r.Top, x, mid.Y - gapY);
+                Line(x, mid.Y + gapY, x, r.Bottom);
+                Line(x - tick, r.Bottom, x + tick, r.Bottom);
+            }
+            g.Freeze();
+            dc.DrawGeometry(null, Cap(Palette.EdgeDark, 3.5), g);
+            dc.DrawGeometry(null, Cap(Colors.White, 1.5), g);
+            Outlined(dc, wide, new Point(mid.X - wide.Width / 2, y - wide.Height / 2));
+            Outlined(dc, tall, new Point(x - tall.Width / 2, mid.Y - tall.Height / 2));
+        }
+
+        private FormattedText Number(int value)
+        {
+            var t = Text(value.ToString(CultureInfo.CurrentCulture), 13, Brushes.White, Ui);
+            t.SetFontWeight(FontWeights.SemiBold);
+            return t;
+        }
+
+        /// <summary>White text with a dark edge, readable over anything.</summary>
+        private static void Outlined(DrawingContext dc, FormattedText text, Point at)
+        {
+            var pen = new Pen(new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11)), 3) { LineJoin = PenLineJoin.Round };
+            dc.DrawGeometry(null, pen, text.BuildGeometry(at));
+            dc.DrawText(text, at);
+        }
         private void SizeLabel(DrawingContext dc, Rect local, RECT physical)
         {
             var text = Format.Size(physical.Width, physical.Height);

@@ -37,12 +37,9 @@ public sealed class HistoryWindow : Window
 
         var root = new DockPanel();
 
-        // Header on the dot canvas, like the siblings' section headers.
+        // Header: the title on the left, what to show on the right.
         var header = new Grid { Height = 70 };
-        header.SetResourceReference(Panel.BackgroundProperty, "DotCanvas");
-        var fade = new Rectangle { IsHitTestVisible = false };
-        fade.SetResourceReference(Shape.FillProperty, "CanvasFade");
-        header.Children.Add(fade);
+        header.SetResourceReference(Panel.BackgroundProperty, "Surface");
         var titles = new StackPanel { Margin = new Thickness(24, 0, 24, 0), VerticalAlignment = VerticalAlignment.Center };
         var title = new TextBlock { Text = "Capture history", FontSize = 20, FontWeight = FontWeights.SemiBold };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
@@ -51,7 +48,7 @@ public sealed class HistoryWindow : Window
         titles.Children.Add(title);
         titles.Children.Add(_summary);
         header.Children.Add(titles);
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0) };
+        var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
         _all = Chip("All", true);
         _shots = Chip("Screenshots", false);
         _videos = Chip("Recordings", false);
@@ -110,7 +107,7 @@ public sealed class HistoryWindow : Window
 
     private ToggleButton Chip(string label, bool on)
     {
-        var c = new OptionButton { Content = label, Style = (Style)FindResource("Chip"), IsChecked = on, Margin = new Thickness(6, 0, 0, 0) };
+        var c = new OptionButton { Content = label, Style = (Style)FindResource("WordToggle"), FontWeight = FontWeights.SemiBold, IsChecked = on };
         c.Click += (_, _) =>
         {
             foreach (var other in new[] { _all, _shots, _videos }) other.IsChecked = other == c;

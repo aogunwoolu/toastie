@@ -12,7 +12,10 @@ using Toastie.Capture;
 
 namespace Toastie;
 
-/// <summary>The thumbnail in the corner after every capture. Drag it out, or use its buttons or keys.</summary>
+/// <summary>
+/// The picture in the corner after every capture. Drag it out, click it to edit, or use its keys. Its buttons
+/// open beside it while the pointer is over it or it has the keyboard, so they never cover the screenshot.
+/// </summary>
 public partial class ThumbnailWindow : FloatingWindow
 {
     private readonly App _app = App.Current;
@@ -20,6 +23,9 @@ public partial class ThumbnailWindow : FloatingWindow
     private Point? _press;
     private bool _dragged;
     private StackPanel? _confirm;
+    private readonly DispatcherTimer _hideActions = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private ThumbnailActions? _actions;
+    private bool _uploading;
 
     public CaptureItem Item { get; }
 
@@ -27,43 +33,105 @@ public partial class ThumbnailWindow : FloatingWindow
     {
         Item = item;
         InitializeComponent();
-        Preview.Source = item.Thumbnail(460);
+        ShowPicture();
         System.Windows.Automation.AutomationProperties.SetName(ImageBox, item.Description);
         Title = item.Description;
         if (item.IsVideo)
         {
             Duration.Visibility = Visibility.Visible;
             DurationText.Text = Format.Duration(item.Seconds);
-            PinButton.Visibility = Visibility.Collapsed;
-            DeleteButton.Visibility = Visibility.Visible;
-            EditButton.ToolTip = "Edit in Studio (E)";
-            System.Windows.Automation.AutomationProperties.SetName(EditButton, "Edit in Studio");
         }
-        UploadButton.Visibility = _app.Cloud.Configured ? Visibility.Visible : Visibility.Collapsed;
 
         var seconds = _app.Settings.ThumbnailSeconds;
         if (seconds > 0)
         {
             _closeTimer.Interval = TimeSpan.FromSeconds(seconds);
-            _closeTimer.Tick += (_, _) => { if (!IsMouseOver && !IsKeyboardFocusWithin) Dismiss(); };
+            _closeTimer.Tick += (_, _) => { if (!InUse) Dismiss(); };
             _closeTimer.Start();
         }
-        MouseEnter += (_, _) => _closeTimer.Stop();
-        MouseLeave += (_, _) => { if (seconds > 0) _closeTimer.Start(); };
-        Activated += (_, _) => Frame.SetResourceReference(BorderBrushProperty, "Ink");
-        Deactivated += (_, _) => Frame.BorderBrush = System.Windows.Media.Brushes.Transparent;
-        Frame.BorderThickness = new Thickness(2);
-        Frame.Margin = new Thickness(-1);
+        MouseEnter += (_, _) => { _closeTimer.Stop(); ShowActions(); };
+        MouseLeave += (_, _) => { if (seconds > 0) _closeTimer.Start(); _hideActions.Start(); };
+        Activated += (_, _) => { Frame.SetResourceReference(BorderBrushProperty, "Ink"); ShowActions(); };
+        Deactivated += (_, _) => { Frame.BorderBrush = System.Windows.Media.Brushes.Transparent; _hideActions.Start(); };
+        LocationChanged += (_, _) => _actions?.PlaceBeside(this);
+        SizeChanged += (_, _) => _app.Thumbnails.Resized(this);
+        // A short wait, so the pointer can cross the gap to the buttons.
+        _hideActions.Tick += (_, _) => { if (InUse) return; _hideActions.Stop(); _actions?.Hide(); };
+        ContextMenu = new ContextMenu();
+        ContextMenuOpening += (_, _) => FillMenu();
     }
 
+    /// <summary>The pointer or the keyboard is on the picture, its buttons or its menu.</summary>
+    private bool InUse => IsMouseOver || IsActive || ContextMenu?.IsOpen == true || _actions is { IsVisible: true } a && (a.IsMouseOver || a.IsActive);
+
+    /// <summary>Sizes the window to the picture: at most 240 by 160, never blown up, and never too small to grab.</summary>
+    private void ShowPicture()
+    {
+        var image = Item.Thumbnail(460);
+        Preview.Source = image;
+        if (image is null) { ImageBox.Width = 240; ImageBox.Height = 135; return; }
+        double w = Item.Width > 0 ? Item.Width : image.PixelWidth, h = Item.Height > 0 ? Item.Height : image.PixelHeight;
+        var k = Math.Min(1, Math.Min(240 / w, 160 / h));
+        ImageBox.Width = Math.Max(72, Math.Round(w * k));
+        ImageBox.Height = Math.Max(40, Math.Round(h * k));
+    }
+
+    private void ShowActions()
+    {
+        _hideActions.Stop();
+        if (_dragged && _press is null && System.Windows.Input.Mouse.LeftButton == MouseButtonState.Pressed) return;
+        _actions ??= new ThumbnailActions(this, Item.IsVideo);
+        if (!_actions.IsVisible) _actions.Show();
+        _actions.UpdateLayout();
+        _actions.PlaceBeside(this);
+    }
+
+    public void Run(string action)
+    {
+        var e = new RoutedEventArgs();
+        switch (action)
+        {
+            case "Copy": Copy_Click(this, e); break;
+            case "Save": Save_Click(this, e); break;
+            case "Edit": Edit_Click(this, e); break;
+            case "Pin": Pin_Click(this, e); break;
+            case "Delete": Delete_Click(this, e); break;
+            case "Upload": Upload_Click(this, e); break;
+            case "Close": Dismiss(); break;
+        }
+    }
+
+    /// <summary>Everything the buttons do, plus uploading.</summary>
+    private void FillMenu()
+    {
+        var m = ContextMenu!;
+        m.Items.Clear();
+        void Add(string header, string key, string action)
+        {
+            var i = new MenuItem { Header = header, InputGestureText = key };
+            i.Click += (_, _) => Run(action);
+            m.Items.Add(i);
+        }
+        Add("Copy", "Ctrl+C", "Copy");
+        Add("Save as", "Ctrl+S", "Save");
+        Add(Item.IsVideo ? "Edit in Studio" : "Edit", "E", "Edit");
+        if (!Item.IsVideo) Add("Pin to the screen", "P", "Pin");
+        if (_app.Cloud.Configured) Add("Upload and copy the link", "U", "Upload");
+        m.Items.Add(new Separator());
+        if (Item.IsVideo) Add("Delete", "Delete", "Delete");
+        Add("Close", "Esc", "Close");
+    }
+
+    /// <summary>The window opens without focus so it never pulls you out of your app. This gives it the keyboard.</summary>
+    private void TakeKeyboard()
+    {
+        if (IsActive) return;
+        Native.RemoveExStyle(Handle, Native.WS_EX_NOACTIVATE);
+        Activate();
+    }
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
     {
-        // The window opens without focus so it never pulls you out of your app. Clicking it gives it the keyboard.
-        if (!IsActive)
-        {
-            Native.RemoveExStyle(Handle, Native.WS_EX_NOACTIVATE);
-            Activate();
-        }
+        TakeKeyboard();
         base.OnPreviewMouseDown(e);
     }
 
@@ -84,6 +152,8 @@ public partial class ThumbnailWindow : FloatingWindow
         _dragged = true;
         ImageBox.ReleaseMouseCapture();
         _press = null;
+        _hideActions.Stop();
+        _actions?.Hide();
 
         // Offer just the file, the way Explorer does. Rendering the full-size picture as a bitmap as well made the drag
         // stall at the start and over every app that inspects it, and some apps (terminals among them) only take files.
@@ -141,8 +211,9 @@ public partial class ThumbnailWindow : FloatingWindow
     /// <summary>Shows the capture's current picture, after it has been edited.</summary>
     public void Refresh()
     {
-        Preview.Source = Item.Thumbnail(460);
+        ShowPicture();
         Status.Visibility = Visibility.Collapsed;
+        ShowMessages();
     }
 
     private void Image_MouseUp(object sender, MouseButtonEventArgs e)
@@ -205,10 +276,11 @@ public partial class ThumbnailWindow : FloatingWindow
 
     private async void Upload_Click(object sender, RoutedEventArgs e)
     {
-        UploadButton.IsEnabled = false;
+        if (_uploading) return;
+        _uploading = true;
         Say($"Uploading to {_app.Cloud.ProviderName}.");
         var link = await _app.Cloud.Upload(Item);
-        UploadButton.IsEnabled = true;
+        _uploading = false;
         Say(link is null ? _app.Cloud.LastError ?? "Couldn't upload." : "Link copied to the clipboard.");
     }
 
@@ -216,19 +288,21 @@ public partial class ThumbnailWindow : FloatingWindow
     {
         if (_confirm is not null) return;
         _closeTimer.Stop();
-        _confirm = new StackPanel { Margin = new Thickness(2, 6, 0, 0) };
+        TakeKeyboard();
+        _confirm = new StackPanel { Margin = new Thickness(10, 8, 10, 10) };
         var q = new TextBlock { Text = $"Delete this recording? It's {Format.Long(Item.Seconds)} long.", FontSize = 12, TextWrapping = TextWrapping.Wrap };
         q.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         var keep = new Button { Content = "Keep it", Style = (Style)FindResource("Quiet") };
-        keep.Click += (_, _) => { ((Panel)_confirm!.Parent).Children.Remove(_confirm); _confirm = null; };
+        keep.Click += (_, _) => { Messages.Children.Remove(_confirm); _confirm = null; ShowMessages(); };
         var del = new Button { Content = "Delete recording", Style = (Style)FindResource("Solid"), Margin = new Thickness(6, 0, 0, 0) };
         del.Click += (_, _) => { _app.History.Delete(Item); if (Item.SavedTo is { } s) TryDelete(s); Dismiss(); };
         row.Children.Add(keep);
         row.Children.Add(del);
         _confirm.Children.Add(q);
         _confirm.Children.Add(row);
-        ((Panel)Status.Parent).Children.Add(_confirm);
+        Messages.Children.Add(_confirm);
+        ShowMessages();
         keep.Focus();
     }
 
@@ -240,15 +314,30 @@ public partial class ThumbnailWindow : FloatingWindow
     {
         Status.Text = text;
         Status.Visibility = Visibility.Visible;
+        ShowMessages();
         Announcer.Say(text);
     }
 
+    private void ShowMessages() =>
+        Messages.Visibility = Status.Visibility == Visibility.Visible || _confirm is not null ? Visibility.Visible : Visibility.Collapsed;
+
     public void Dismiss()
     {
-        _closeTimer.Stop();
         _app.Thumbnails.Closed(this);
         Close();
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _closeTimer.Stop();
+        _hideActions.Stop();
+        _actions?.Close();
+        _actions = null;
+        base.OnClosed(e);
+    }
+
+    /// <summary>Keys pressed while the buttons have the keyboard work the same as on the picture.</summary>
+    public void HandleKey(KeyEventArgs e) => OnKeyDown(e);
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -256,6 +345,7 @@ public partial class ThumbnailWindow : FloatingWindow
         switch (e.Key)
         {
             case Key.Escape: Dismiss(); break;
+            case Key.Tab when _confirm is null: ShowActions(); _actions?.TakeKeyboard(); break;
             case Key.C when ctrl: Copy_Click(this, e); break;
             case Key.S when ctrl: Save_Click(this, e); break;
             case Key.E: Edit_Click(this, e); break;
@@ -268,3 +358,65 @@ public partial class ThumbnailWindow : FloatingWindow
     }
 }
 
+/// <summary>
+/// The column of buttons beside a thumbnail. A window of its own, so the gap between it and the picture is really
+/// empty and nothing covers the screenshot. It opens towards the middle of the screen.
+/// </summary>
+public sealed class ThumbnailActions : FloatingWindow
+{
+    private readonly ThumbnailWindow _for;
+    private readonly StackPanel _buttons = new() { Margin = new Thickness(3) };
+
+    public ThumbnailActions(ThumbnailWindow owner, bool video)
+    {
+        _for = owner;
+        Owner = owner;
+        ShowActivated = false;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        Title = "Capture actions";
+        KeyboardNavigation.SetDirectionalNavigation(_buttons, KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetTabNavigation(_buttons, KeyboardNavigationMode.Cycle);
+        Add("", "Copy", "Copy", "Ctrl+C");
+        Add("", "Save", "Save as", "Ctrl+S");
+        Add("", "Edit", video ? "Edit in Studio" : "Edit", "E");
+        if (video) Add("", "Delete", "Delete", "Delete"); else Add("", "Pin", "Pin to the screen", "P");
+        Add("", "Close", "Close", "Esc");
+        Content = _buttons;
+    }
+
+    private void Add(string glyph, string action, string name, string key)
+    {
+        var b = new Button { Content = glyph, Style = (Style)FindResource("IconButton"), Margin = new Thickness(0, 1, 0, 1), ToolTip = $"{name} ({key})" };
+        System.Windows.Automation.AutomationProperties.SetName(b, name);
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(b, key);
+        b.Click += (_, _) => _for.Run(action);
+        _buttons.Children.Add(b);
+    }
+
+    /// <summary>Beside the picture, bottoms level. It keeps its full height, so it can rise above a short picture.</summary>
+    public void PlaceBeside(ThumbnailWindow w)
+    {
+        if (!IsVisible) return;
+        Native.GetWindowRect(w.Handle, out var r);
+        var m = Native.MonitorAt((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+        var (pw, ph) = PhysicalSize();
+        var gap = (int)Math.Round(8 * m.Scale);
+        var towardsLeft = (r.Left + r.Right) / 2 > (m.Work.Left + m.Work.Right) / 2;
+        var y = Math.Clamp(r.Bottom - ph, m.Work.Top, Math.Max(m.Work.Top, m.Work.Bottom - ph));
+        PlacePhysical(towardsLeft ? r.Left - gap - pw : r.Right + gap, y);
+    }
+
+    /// <summary>Tab from the picture lands on the first button.</summary>
+    public void TakeKeyboard()
+    {
+        Native.RemoveExStyle(Handle, Native.WS_EX_NOACTIVATE);
+        Activate();
+        Keyboard.Focus(_buttons.Children[0]);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Tab or Key.Enter or Key.Space)) _for.HandleKey(e);
+        if (!e.Handled) base.OnKeyDown(e);
+    }
+}

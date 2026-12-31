@@ -371,7 +371,7 @@ public partial class EditorWindow : Window
             return r;
         }
         var b = _session.Doc.Backdrop;
-        Add("Transparent", "None (transparent)", (Brush)FindResource("DotCanvas"), () => b.Fill = "Transparent");
+        Add("Transparent", "None (transparent)", (Brush)FindResource("Checker"), () => b.Fill = "Transparent");
         foreach (var (name, c) in Palette.Backgrounds)
         {
             var hex = Format.Hex(c);

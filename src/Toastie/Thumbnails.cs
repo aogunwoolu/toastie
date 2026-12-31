@@ -62,6 +62,12 @@ public sealed class Thumbnails
         if (_shown.Count == 0) _follow.Stop();
     }
 
+    /// <summary>A thumbnail grew or shrank (a message appeared, or the picture was cropped): settle the pile.</summary>
+    public void Resized(ThumbnailWindow w)
+    {
+        if (_shown.Contains(w) && w.IsLoaded) w.Dispatcher.BeginInvoke(() => Layout(animate: false), DispatcherPriority.Loaded);
+    }
+
     private void Remember(CaptureItem item)
     {
         _closed.Remove(item);

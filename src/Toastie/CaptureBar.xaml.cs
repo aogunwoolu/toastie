@@ -11,8 +11,8 @@ namespace Toastie;
 
 /// <summary>
 /// One bar for every capture mode, at the top centre of the screen where Snipping Tool's bar appears.
-/// The modes on the left start a capture straight away; the options on the right are shown as icons,
-/// filled in ink when they're on, so you can see how the next capture will be taken.
+/// The modes on top start a capture straight away. The options underneath are words, underlined when
+/// they're on, so you can read how the next capture will be taken.
 /// </summary>
 public partial class CaptureBar : FloatingWindow
 {
@@ -44,18 +44,16 @@ public partial class CaptureBar : FloatingWindow
         Keyboard.Focus(focus);
     }
 
-    /// <summary>Shows each option's current state: ink fill when on, the value beside the icon, and a tooltip that says it.</summary>
+    /// <summary>Shows each option's current state: underlined when on, its value in words, and a tooltip that says it.</summary>
     private void Refresh()
     {
         TimerOption.IsChecked = S.TimerSeconds > 0;
-        TimerValue.Text = S.TimerSeconds > 0 ? $"{S.TimerSeconds} s" : "";
-        TimerValue.Visibility = S.TimerSeconds > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TimerValue.Text = S.TimerSeconds > 0 ? $"{S.TimerSeconds} s timer" : "No timer";
         TimerOption.ToolTip = S.TimerSeconds > 0 ? $"Timer: {S.TimerSeconds} s" : "Timer: off";
 
         var aspect = AspectLabel(S.AspectRatio);
         AspectOption.IsChecked = S.AspectRatio != "Free";
-        AspectValue.Text = S.AspectRatio == "Free" ? "" : aspect;
-        AspectValue.Visibility = S.AspectRatio == "Free" ? Visibility.Collapsed : Visibility.Visible;
+        AspectValue.Text = S.AspectRatio == "Free" ? "Any shape" : aspect;
         AspectOption.ToolTip = $"Aspect ratio: {aspect.ToLowerInvariant()}";
 
         CursorOption.IsChecked = S.IncludeCursor;
@@ -64,13 +62,13 @@ public partial class CaptureBar : FloatingWindow
         FreezeOption.ToolTip = S.FreezeScreen
             ? "Freeze the screen while selecting: on. Menus and videos hold still while you pick."
             : "Freeze the screen while selecting: off";
-        var clutter = S.HideDesktopIcons || S.HideWallpaper;
-        DesktopOption.IsChecked = clutter;
-        DesktopOption.ToolTip = clutter ? "Hide desktop icons and wallpaper: on" : "Hide desktop icons and wallpaper: off";
-        BackdropOption.IsChecked = S.WindowBackground != "Desktop";
-        BackdropOption.ToolTip = "Window background: " + BackdropLabel(S.WindowBackground).ToLowerInvariant()
-                                 + (S.WindowShadow && S.WindowBackground != "Desktop" ? ", with a shadow" : "");
-
+        // What's inside More counts as on, so a hidden option never changes a capture unannounced.
+        var more = new List<string>();
+        if (S.HideDesktopIcons || S.HideWallpaper) more.Add("desktop icons and wallpaper hidden");
+        if (S.WindowBackground != "Desktop")
+            more.Add("window background: " + BackdropLabel(S.WindowBackground).ToLowerInvariant() + (S.WindowShadow ? ", with a shadow" : ""));
+        MoreOption.IsChecked = more.Count > 0;
+        MoreOption.ToolTip = more.Count > 0 ? "On: " + string.Join("; ", more) : "Desktop icons, window background and save folder";
         var mic = Devices.Microphones().FirstOrDefault(d => d.Id == S.Microphone);
         MicOption.IsChecked = mic is not null;
         MicOption.ToolTip = mic is not null ? $"Microphone: {mic.Name}" : "Microphone: off";
@@ -80,7 +78,6 @@ public partial class CaptureBar : FloatingWindow
         CameraOption.IsChecked = cam is not null;
         CameraOption.ToolTip = cam is not null ? $"Camera: {cam.Name}" : "Camera: off";
 
-        FolderOption.ToolTip = $"Save captures to {S.FolderLabel()}";
     }
 
     private static string AspectLabel(string v) => v switch
@@ -134,15 +131,7 @@ public partial class CaptureBar : FloatingWindow
     private void Freeze_Click(object sender, RoutedEventArgs e) { S.FreezeScreen = !S.FreezeScreen; Changed(); }
     private void Sound_Click(object sender, RoutedEventArgs e) { S.SystemAudio = !S.SystemAudio; Changed(); }
 
-    private void Desktop_Click(object sender, RoutedEventArgs e)
-    {
-        var on = !(S.HideDesktopIcons || S.HideWallpaper);
-        S.HideDesktopIcons = on;
-        S.HideWallpaper = on;
-        Changed();
-    }
-
-    // Options with a choice: a small menu under the icon.
+    // Options with a choice: a small menu under the word.
 
     private void Timer_Click(object sender, RoutedEventArgs e) =>
         Choose(TimerOption, new[] { 0, 3, 5, 10 }.Select(v => (v == 0 ? "Off" : $"{v} s", S.TimerSeconds == v, (Action)(() => S.TimerSeconds = v))));
@@ -151,15 +140,34 @@ public partial class CaptureBar : FloatingWindow
         Choose(AspectOption, new[] { "Free", "16:9", "4:3", "1:1", "Fixed 1280x720", "Fixed 1920x1080", "Fixed 800x600" }
             .Select(v => (v.StartsWith("Fixed") ? "Fixed size, " + AspectLabel(v) : v, S.AspectRatio == v, (Action)(() => S.AspectRatio = v))));
 
-    private void Backdrop_Click(object sender, RoutedEventArgs e)
+    /// <summary>The options most people set once: what's hidden, what's behind a window, and where files go.</summary>
+    private void More_Click(object sender, RoutedEventArgs e)
     {
-        var items = new[] { "Desktop", "Transparent", "Colour", "Wallpaper" }
-            .Select(v => (BackdropLabel(v), S.WindowBackground == v, (Action)(() => S.WindowBackground = v))).ToList();
-        items.Add(("-", false, () => { }));
-        items.Add(("Add a shadow", S.WindowShadow, () => S.WindowShadow = !S.WindowShadow));
-        Choose(BackdropOption, items, "Window captures");
-    }
+        Refresh();
+        var menu = NewMenu(MoreOption);
+        var hide = new MenuItem { Header = "Hide desktop icons and wallpaper", IsCheckable = true, IsChecked = S.HideDesktopIcons || S.HideWallpaper };
+        hide.Click += (_, _) => { S.HideDesktopIcons = S.HideWallpaper = hide.IsChecked; Changed(); };
+        menu.Items.Add(hide);
 
+        var backdrop = new MenuItem { Header = "Window background" };
+        foreach (var v in new[] { "Desktop", "Transparent", "Colour", "Wallpaper" })
+        {
+            var i = new MenuItem { Header = BackdropLabel(v), IsCheckable = true, IsChecked = S.WindowBackground == v };
+            i.Click += (_, _) => { S.WindowBackground = v; Changed(); };
+            backdrop.Items.Add(i);
+        }
+        backdrop.Items.Add(new Separator());
+        var shadow = new MenuItem { Header = "Add a shadow", IsCheckable = true, IsChecked = S.WindowShadow };
+        shadow.Click += (_, _) => { S.WindowShadow = shadow.IsChecked; Changed(); };
+        backdrop.Items.Add(shadow);
+        menu.Items.Add(backdrop);
+
+        menu.Items.Add(new Separator());
+        var folder = new MenuItem { Header = "Save captures to…", ToolTip = S.SaveFolder };
+        folder.Click += (_, _) => Dispatcher.BeginInvoke(ChooseFolder);
+        menu.Items.Add(folder);
+        Show(menu, MoreOption);
+    }
     private void Mic_Click(object sender, RoutedEventArgs e)
     {
         var items = new List<(string, bool, Action)> { ("Off", S.Microphone == "", () => S.Microphone = "") };
@@ -174,7 +182,7 @@ public partial class CaptureBar : FloatingWindow
         Choose(CameraOption, items, items.Count == 1 ? "No camera found" : null);
     }
 
-    private void Folder_Click(object sender, RoutedEventArgs e)
+    private void ChooseFolder()
     {
         _menuOpen = true;
         var d = new Microsoft.Win32.OpenFolderDialog { InitialDirectory = S.SaveFolder, Title = "Save captures to" };
@@ -186,12 +194,7 @@ public partial class CaptureBar : FloatingWindow
     private void Choose(ToggleButton under, IEnumerable<(string Label, bool On, Action Pick)> items, string? heading = null)
     {
         Refresh(); // undo the toggle the click just made; the menu decides
-        // The menu inherits fonts from its placement target, whose glyph font has no letters; give it the UI font back.
-        var menu = new ContextMenu
-        {
-            PlacementTarget = under, Placement = PlacementMode.Bottom, VerticalOffset = 4,
-            FontFamily = SystemFonts.MessageFontFamily, FontSize = SystemFonts.MessageFontSize,
-        };
+        var menu = NewMenu(under);
         if (heading is not null) menu.Items.Add(new MenuItem { Header = heading, IsEnabled = false });
         foreach (var (label, on, pick) in items)
         {
@@ -200,6 +203,17 @@ public partial class CaptureBar : FloatingWindow
             i.Click += (_, _) => { pick(); Changed(); };
             menu.Items.Add(i);
         }
+        Show(menu, under);
+    }
+
+    private static ContextMenu NewMenu(ToggleButton under) => new()
+    {
+        PlacementTarget = under, Placement = PlacementMode.Bottom, VerticalOffset = 4,
+        FontFamily = SystemFonts.MessageFontFamily, FontSize = SystemFonts.MessageFontSize,
+    };
+
+    private void Show(ContextMenu menu, ToggleButton under)
+    {
         _menuOpen = true;
         menu.Closed += (_, _) => { _menuOpen = false; Activate(); under.Focus(); };
         menu.IsOpen = true;

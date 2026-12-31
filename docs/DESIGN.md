@@ -30,16 +30,9 @@ Six brushes, set by `Palette.Apply` from the Windows app theme. Toastie uses the
 | `Line` | `#E2E2E2` | `#2C2C2C` | 1px borders and dividers; hover fill on tool and quiet buttons; pressed fill on menu rows |
 | `Ink` | `#111111` | `#F2F2F2` | Main text; checked switch track; `Solid` button fill; selected card and tab marks; focus rings |
 | `Ink2` | `#5E5E5E` | `#A6A6A6` | Hints, section labels, values, summaries, unselected tab and chip text |
-| `Ink3` | `#8C8C8C` | `#6E6E6E` | Shortcut notes, version text, unchecked switch track, hover borders, the pill's border |
+| `Ink3` | `#6E6E6E` | `#8E8E8E` | Shortcut notes, version text, unchecked switch track, hover borders, the pill's border |
 
-Canvas brushes, also from `Palette.cs`:
-
-| Brush | Light | Dark | Shape |
-|---|---|---|---|
-| `DotCanvas` | background `#FAFAFA`, dot `#D3D3D3` | background `#0D0D0D`, dot `#2E2E2E` | One dot of radius 1.1px centred in each 18px cell. A tiled `DrawingBrush`, frozen and cached, so the compositor draws it for free |
-| `CanvasFade` | edge `#FAFAFA` | edge `#000000` | Radial vignette over the dots. Centre 0.5,0.5, radius 0.62. Stops: alpha 0 at 0.42, alpha 150 at 0.78, alpha 255 at 1.0 |
-| `ShelfFade` | edge `#FAFAFA` | edge `#000000` | Linear, top left to bottom right. Stops: alpha 0 at 0.25, alpha 130 at 0.65, alpha 245 at 1.0. Brisket's shelf only |
-
+**Dot grid (changed 31 December 2026):** only Chowder has it, as the floor its 3D laptop stands on (`DotCanvas`, `CanvasFade`). Brisket and Toastie use plain `Paper` and `Surface`. Where the notes below mention `DotCanvas`, `CanvasFade` or `ShelfFade` for Toastie or Brisket, read `Surface` for headers and `Paper` for canvases. "Transparent" swatches use `Checker`, a grey checkerboard.
 Differences between the siblings, and what Toastie does about them:
 
 - Chowder's `CanvasFade` is softer (radius 0.72; alpha 0 at 0.6, 60 at 0.85, 150 at 1.0) and Chowder has no `ShelfFade`. Toastie copies Brisket's `Palette.cs`.
@@ -354,9 +347,10 @@ Glyphs to start from. These are standard Segoe MDL2 and Fluent code points; chec
 - **Windows:** one borderless, topmost window per monitor, covering the whole monitor (taskbar included). Each shows a frozen copy of its monitor at device pixels, with `RenderOptions.BitmapScalingMode="NearestNeighbor"`, so what you select is exactly what you get. "Freeze the screen while selecting" can be turned off for a live overlay.
 - **Scrim:** `Scrim` over everything except the selection, or the hovered window in window mode.
 - **Crosshair:** before you drag, two 1px lines (`EdgeLight` and `EdgeDark` side by side) cross the active monitor through the cursor's hotspot, with a 9px gap around the hotspot so the target pixel stays visible. The system cursor is hidden while the crosshair shows.
-- **Selection:** undimmed, outlined with the two-tone edge. Eight handles (8x8, `Surface` fill, 1px `Ink` border, 24x24 hit area) appear once the drag ends.
+- **Selection:** undimmed, outlined with the two-tone edge, with a bold white bracket (3px, dark outline, arms up to 22) at each corner, matching the Area icon. Brackets sit outside the selection and move inside only at the edge of the screen. Resize from any corner (24x24) or anywhere along an edge (12 wide).
 - **Window mode:** the window under the cursor is undimmed and outlined with the two-tone edge. The size label shows the window's title and size.
 - **Size label:** "812 × 340" in physical pixels, 12 `Ink`, tabular, on a `Surface` box with a 1px `Line` border, radius 4, padding 6,2. It sits 8px below the selection's bottom-right corner and moves inside the selection when there's no room outside.
+- **Measurements:** "Show measurements" in Settings, off by default. Width and height run along the edges on 1.5px white lines and replace the size label. The label stays for small and full-screen selections.
 - **Loupe:** 120x120, showing 15x15 source pixels at 8x with nearest-neighbour scaling, a 1px grid between pixels at black 15%, and the centre pixel boxed with the two-tone edge. The frame is `Surface` with a 1px `Ink3` border and radius 6. Under the pixels, a 24px readout strip: coordinates ("1204, 388", 12 `Ink`, tabular), the hex value of the centre pixel (12 `Mono` `Ink2`) and a 10x10 swatch with a 1px `Line` border. It sits 24px right of and below the hotspot and flips to stay on the monitor. The mouse wheel steps the zoom (4x, 8x, 16x). C copies the hex value. "Show the magnifier" in Settings turns it off.
 - **Hint:** one line at the bottom centre, 20px above the work area: 12 `Ink2` on a `Surface` box with a 1px `Line` border, radius 6, padding 10,6, hints separated by three spaces. It disappears as soon as you start dragging.
 - **No flash and no sound by default.** The thumbnail appearing is the confirmation. "Play a sound" is an option, off by default.
@@ -576,50 +570,43 @@ Sections and rows, in order:
 
 Before the first drag, the crosshair runs edge to edge through the cursor instead of the selection box. Specs are in section 4.6, keys in section 4.9.
 
-### 5.4 All-in-One bar
+### 5.4 Capture bar
 
-The plan's "All-in-One bar". In the UI it's the **capture bar**: "All-in-One" is CleanShot's name and is in title case. It opens at the top centre of the monitor with the cursor, 24px below the top of the work area, where Snipping Tool's bar appears. `FloatingBar` style, rounded corners, excluded from captures.
+In the UI it's the **capture bar**. It opens at the top centre of the monitor with the cursor, 24px below the top of the work area, where Snipping Tool's bar appears. Two rows, rounded corners, excluded from captures.
 
 ```
-+---------------------------------------------------------------------------------------------------------------+
-|  [ ]    [=]    [_]    [|]   |  (*)   [>]  |  Tt  |  (T)3 s [<>] (m) [||] [_] [#]  |  (mic) (snd) (cam)  | [f] [x] |
-| Area  Window Screen Scroll  | Record  GIF | Text |  option icons, 32 tall         |  sound and camera   |         |
-+---------------------------------------------------------------------------------------------------------------+
-  LaunchButtons, 56x48: 16px glyph over a 12px Ink2 label            Option toggles (IconToggle), BarDivider between groups
++----------------------------------------------------------------------------+
+|  Area   Window   Screen   Scrolling  |  Record   GIF  |  Text        | [x] |  LaunchButtons, 72x48
+|----------------------------------------------------------------------------|
+|  No timer   Any shape   Cursor   Freeze      |  Mic  Sound  Camera  | More |  Options, 30 tall
+|                                  ------            -----                   |  underlined when on
++----------------------------------------------------------------------------+
 ```
-
 - Groups split by `BarDivider`: screenshots (Area, Window, Screen, Scrolling), recordings (Record, GIF), text (Text, which copies text from the screen), then the options.
 - Each mode button starts that capture straight away. The modes are launchers, so none stays selected.
-- The options are icons on the bar, like the toolbars in CleanShot and Snipping Tool, so you can see how the next capture will be taken without opening a menu. Each is an `IconToggle`: `Ink` fill when it's on, and a tooltip that says its state ("Timer: 3 s"). Options that are a choice show their value beside the icon (12, tabular) and open a stock `ContextMenu` under the icon:
-  - Timer (Stopwatch `E916`): Off, 3 s, 5 s, 10 s.
-  - Aspect ratio (AspectRatio `E799`): Free, 16:9, 4:3, 1:1, fixed sizes.
-  - Include the cursor (Mouse `E962`): on or off.
-  - Freeze the screen while selecting (Pause `E769`): on or off.
-  - Hide desktop icons and wallpaper (1px screen path): on or off.
-  - Window background (1px window-on-backdrop path): as it is on screen, transparent, plain colour, your wallpaper, and a shadow.
-  - Microphone (`E720`), system sound (Volume `E767`), camera (`E722`): a device list, or on and off.
-  - Save to (Folder `E8B7`, an `IconButton`): the folder picker.
+- The options are words on the second row (`WordToggle`), so the next capture can be read without opening a menu. On is `Ink` text with a 2px underline, never a fill: a filled pause glyph looked like a pause button. Options that are a choice show it ("3 s timer", "16:9") and open a stock `ContextMenu`.
+  - Timer, aspect ratio, include the cursor, freeze the screen, microphone, system sound, camera.
+  - More: hide desktop icons and wallpaper, window background and shadow, save folder. More is underlined when any of these is on.
 - Focus starts on the mode you used last. Left and Right move, Enter starts, 1 to 7 start a mode directly, Esc closes.
 - Labels are always shown, so no button relies on its icon alone (section 3, item 23).
 
 ### 5.5 Quick Access thumbnail
 
-The plan's "Quick Access" overlay. In the UI it's called the **thumbnail**. 240 wide, in the bottom-left corner of the monitor the capture came from (or bottom right, from Settings), 20px inside the work area. Bottom left keeps it away from Windows notifications, which appear bottom right.
+In the UI it's called the **thumbnail**. Just the picture: at most 240x160, never blown up, at least 72x40, with the window's 1px `Ink3` border and rounded corners. It sits in the bottom-left corner of the monitor the capture came from (or bottom right, from Settings), 20px inside the work area. Recordings show their length in a `SizeLabel`.
 
 ```
-+----------------------------------+
-| +------------------------------+ |  Surface, 1px Ink3, rounded window, padding 6
-| |                              | |
-| |       capture, scaled to     | |  image: max 228x160, Uniform, radius 4,
-| |       fit, 1px Line          | |  1px Line. Drag it out to drop the file
-| |                       0:42   | |  recordings: duration in a SizeLabel
-| +------------------------------+ |
-| [Copy] [Save] [Edit] [Pin]   [x] |  IconButtons 32x32, always visible
-+----------------------------------+
+                                       +-----+
++----------------------------------+   |  C  |  Copy
+|                                  |   |  S  |  Save
+|             capture              |   |  E  |  Edit
+|                                  |   |  P  |  Pin (Delete for a recording)
++----------------------------------+   |  x  |  Close
+                                       +-----+
 ```
 
-- Buttons: Copy (Ctrl+C), Save (Ctrl+S), Edit (E: the editor, or Studio for a recording), Pin (P: screenshots only), Close (Esc). For a recording, Pin is replaced by Delete.
-- Opens without taking focus. Clicking it focuses it, and then its keys work. While it has focus its border is 2px `Ink`.
+- **Buttons** (`ThumbnailActions`): a column in its own small window, 8px from the picture, bottoms level, on the side towards the middle of the screen. It shows while the pointer is over either one or the thumbnail has the keyboard, and hides 350 ms after. It never covers the screenshot. Tab moves into it.
+- **Right-click** has everything, plus Upload. Keys: Ctrl+C, Ctrl+S, E, P, U, Delete (recordings), Esc.
+- Messages ("Saved to…") and the delete question appear under the picture.- Opens without taking focus. Clicking it focuses it, and then its keys work. While it has focus its border is 2px `Ink`.
 - Thumbnails stay until you close them or drag them out. "Close the thumbnail after" in Settings defaults to Never.
 - Dragging one out: a copy of the picture (180 wide, `Surface`, 1px `Ink3`, 88% opacity, clicks pass through it) follows the pointer, and the thumbnail fades to 15% (100 ms). On a drop the copy shrinks into the pointer and fades (160 ms) and the thumbnail closes; "Close the thumbnail after dragging it out" in Settings keeps it instead. On a cancel the copy flies back to the thumbnail (180 ms) and it fades back in.
 - Up to four stack upwards, 12px apart, newest at the bottom, the others sliding up one slot (120 ms). A fifth capture moves the oldest out; "Bring back the last thumbnail" in the tray menu restores it.
