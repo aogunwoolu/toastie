@@ -60,9 +60,33 @@ public static class TableReader
 
         var table = cells.Select(r => columns.Select(col =>
             string.Join(" ", r.Where(c => c.Left < col.Right && c.Right > col.Left).Select(c => c.Text))).ToArray()).ToArray();
+        foreach (var r in table) for (var i = 0; i < r.Length; i++) r[i] = Amount(r[i]);
         // Mostly filled in, or it's a page layout that happens to have gaps.
         var filled = table.Sum(r => r.Count(c => c.Length > 0));
         return filled >= table.Length * columns.Count * 0.6 ? table : null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Price =
+        new(@"^([£€$fFE]?)([\dlIOo]{1,3}(?:[,]?[\dlIOo]{3})*|[\dlIOo]+)\.([\dOo]{2})$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Puts right the usual misreadings in a price, such as "f420.oo" for £420.00. Only cells that have the shape of an
+    /// amount with two decimals and at least one real digit are touched; everything else is left exactly as read.
+    /// </summary>
+    public static string Amount(string cell)
+    {
+        var m = Price.Match(cell.Replace(" ", ""));
+        if (!m.Success || !m.Groups[2].Value.Any(char.IsDigit)) return cell;
+        static string Digits(string s) => s.Replace('l', '1').Replace('I', '1').Replace('O', '0').Replace('o', '0');
+        var sign = m.Groups[1].Value;
+        if (sign is "f" or "F" or "E")
+        {
+            // A pound or euro sign read as a letter. Which one it was depends on where you are; elsewhere, leave it.
+            var local = System.Globalization.RegionInfo.CurrentRegion.CurrencySymbol;
+            if (local is not ("£" or "€")) return cell;
+            sign = local;
+        }
+        return sign + Digits(m.Groups[2].Value) + "." + Digits(m.Groups[3].Value);
     }
 
     /// <summary>One row per line with tabs between cells: what spreadsheets read as plain text.</summary>

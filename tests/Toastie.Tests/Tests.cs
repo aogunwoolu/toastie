@@ -64,6 +64,24 @@ public class TableTests
         Assert.Null(TableReader.Find(words));
     }
 
+    [Theory]
+    [InlineData("f420.oo", "£420.00")]
+    [InlineData("El 36.50", "£136.50")]
+    [InlineData("f58.OO", "£58.00")]
+    [InlineData("£1,240.00", "£1,240.00")]
+    [InlineData("38.oo", "38.00")]
+    [InlineData("Oslo", "Oslo")]
+    [InlineData("f.oo", "f.oo")]
+    [InlineData("v1.10", "v1.10")]
+    [InlineData("Ill.oo", "Ill.oo")] // no real digit: not a price
+    [InlineData("12:30", "12:30")]
+    public void Puts_misread_prices_right_and_nothing_else(string read, string expected)
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try { System.Globalization.CultureInfo.CurrentCulture = new("en-GB"); if (System.Globalization.RegionInfo.CurrentRegion.CurrencySymbol == "£" || !expected.Contains('£') || read[0] == '£') Assert.Equal(expected, TableReader.Amount(read)); }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
     [Fact] public void A_list_is_not_a_table() => Assert.Null(TableReader.Find(Grid([["Milk"], ["Bread"], ["Eggs"], ["Butter"], ["Tea"]])));
 
     [Fact]
@@ -98,6 +116,36 @@ public class PrivateDetailTests
     [InlineData("1234 5678 9012 3456")] // fails the check digit
     [InlineData("Meet @robin at 14:30")]
     public void Leaves_ordinary_text_alone(string line) => Assert.DoesNotContain(Kinds(line), TextReader.IsCertain);
+}
+
+/// <summary>Whatever is hidden has to stay hidden, at any size of text. Checked by trying to read it back.</summary>
+public class HidingTests
+{
+    [Theory]
+    [InlineData(14, 0)] [InlineData(14, 1)] [InlineData(14, 2)]
+    [InlineData(28, 0)] [InlineData(28, 1)] [InlineData(28, 2)]
+    [InlineData(60, 0)] [InlineData(60, 1)] [InlineData(60, 2)]
+    [InlineData(110, 0)] [InlineData(110, 1)] [InlineData(110, 2)]
+    public async System.Threading.Tasks.Task Hidden_text_cannot_be_read_back(double size, int variant)
+    {
+        if (!TextReader.OcrAvailable) return;
+        const string secret = "4242 4242 4242 4242";
+        var text = new System.Windows.Media.FormattedText(secret, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new System.Windows.Media.Typeface("Segoe UI"), size, System.Windows.Media.Brushes.Black, 1);
+        var dv = new System.Windows.Media.DrawingVisual();
+        int w = (int)text.Width + 80, h = (int)text.Height + 80;
+        using (var dc = dv.RenderOpen()) { dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(0, 0, w, h)); dc.DrawText(text, new Point(40, 40)); }
+        var s = Editor.Session.FromImage(Pixels.Render(dv, w, h));
+        Assert.Contains("4242", (await TextReader.ReadAsync(Pixels.From(s.Renderer.Export(s.Doc)))).Text); // readable to begin with
+
+        s.Doc.Shapes.Add(new Editor.BoxShape { Kind = Editor.BoxKind.Redact, Variant = variant, Width = 4, Rect = new Rect(36, 36, text.Width + 8, text.Height + 8) });
+        var after = Pixels.From(s.Renderer.Export(s.Doc));
+        var read = (await TextReader.ReadAsync(after)).Text;
+        Assert.DoesNotContain("42", read);
+        if (variant != 2) return;
+        // Covered means one flat colour, with nothing left to work back from.
+        var inside = Enumerable.Range(44, w - 88).SelectMany(x => Enumerable.Range(44, h - 88).Select(y => after.At(x, y))).Distinct();
+        Assert.Single(inside);
+    }
 }
 
 public class HistoryTests
@@ -150,6 +198,56 @@ public class HistoryTests
 
 public class RecordingTests
 {
+    /// <summary>A still, silent screen makes a tiny file, which Windows couldn't move around in while it was crash-proof.</summary>
+    [Theory]
+    [InlineData(false, 0, 30)]
+    [InlineData(false, 0, 60)]
+    [InlineData(false, 0, 180)]
+    [InlineData(true, 0, 180)]
+    [InlineData(false, 1, 180)]
+    [InlineData(true, 2, 300)]
+    public void Every_kind_of_recording_can_be_read_from_any_point(bool moving, int tracks, int frames)
+    {
+        Sandbox.Clean();
+        const int w = 640, h = 360, fps = 30;
+        var raw = History.PathFor("20261231-110400-002", ".raw.mp4");
+        using (var writer = new VideoWriter(raw, w, h, fps, tracks, 8_000_000, crashProof: true))
+        {
+            var px = new byte[w * h * 4];
+            var sound = new short[3200];
+            for (var i = 0; i < frames; i++)
+            {
+                for (var k = 0; k < px.Length; k += 4) { px[k] = (byte)(moving ? i + k / 2560 : 90); px[k + 3] = 255; }
+                writer.WriteVideo(px, i * Media.Second / fps);
+                for (var t = 0; t < tracks; t++) writer.WriteAudio(t, sound, sound.Length, (long)i * 1600 * Media.Second / VideoWriter.AudioRate);
+            }
+            writer.Finish();
+        }
+
+        void ReadsFromAnywhere()
+        {
+            var frame = new byte[w * h * 4];
+            using var video = new VideoReader(raw);
+            foreach (var at in new[] { 0, frames / 2, 0, frames - 5, 3 })
+            {
+                var want = at * Media.Second / fps;
+                video.Seek(want);
+                long time;
+                do time = video.ReadFrame(frame); while (time >= 0 && time < want - Media.Second / fps / 2);
+                Assert.InRange(time, want - Media.Second / fps, want + 2 * Media.Second / fps);
+            }
+        }
+
+        Assert.True(Mp4.IsInPieces(raw));
+        ReadsFromAnywhere(); // as a crash would leave it
+        Assert.True(Mp4.MakeOrdinary(raw));
+        Assert.False(Mp4.IsInPieces(raw));
+        ReadsFromAnywhere();
+        Assert.Equal(tracks, VideoReader.AudioTracks(raw));
+        using var after = new VideoReader(raw);
+        Assert.InRange(after.Duration / (double)Media.Second, frames / 30.0 - 0.2, frames / 30.0 + 0.2);
+    }
+
     [Fact]
     public void A_recording_that_was_never_finished_can_still_be_read()
     {

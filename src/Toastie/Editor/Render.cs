@@ -132,7 +132,15 @@ public sealed class Renderer
         if (_redactCache.TryGetValue(key, out var hit)) return hit;
         if (area.Width < 1 || area.Height < 1) return null;
         var crop = px.Crop(area);
-        var result = b.Variant == 1 ? Effects.Pixelate(crop, (int)Math.Max(8, b.Width * 3)) : Effects.Blur(crop, (int)Math.Max(6, b.Width * 2.5));
+        // The strength follows the height of the area, which follows the size of the text in it. A fixed strength
+        // that hides small print leaves large text, or any text on a high-resolution screen, easy to read.
+        var half = Math.Min(area.Height / 2.0, 48);
+        var result = b.Variant switch
+        {
+            1 => Effects.Pixelate(crop, (int)Math.Ceiling(Math.Max(Math.Max(8, b.Width * 3), half))),
+            2 => Effects.Cover(crop),
+            _ => Effects.Blur(crop, (int)Math.Ceiling(Math.Max(Math.Max(6, b.Width * 2.5), half))),
+        };
         var bmp = result.ToBitmap();
         _redactCache[key] = bmp;
         return bmp;
@@ -370,6 +378,21 @@ public sealed class Renderer
 /// <summary>Pixel effects for hiding things.</summary>
 public static class Effects
 {
+    /// <summary>One flat colour, so nothing of what was there is left. It takes its shade from the area, a little darker, to sit quietly in the picture.</summary>
+    public static Pixels Cover(Pixels src)
+    {
+        long b = 0, g = 0, r = 0;
+        for (var i = 0; i < src.Data.Length; i += 4) { b += src.Data[i]; g += src.Data[i + 1]; r += src.Data[i + 2]; }
+        var n = src.Data.Length / 4;
+        // Darker on light areas, lighter on dark ones, so it always shows that something was covered.
+        var light = (r * 2 + g * 5 + b) / (8 * n) > 110;
+        byte Shade(long sum) { var v = sum / (double)n; return (byte)Math.Clamp(light ? v * 0.62 : v * 0.6 + 95, 0, 255); }
+        byte cb = Shade(b), cg = Shade(g), cr = Shade(r);
+        var d = new Pixels(src.Width, src.Height);
+        for (var i = 0; i < d.Data.Length; i += 4) { d.Data[i] = cb; d.Data[i + 1] = cg; d.Data[i + 2] = cr; d.Data[i + 3] = 255; }
+        return d;
+    }
+
     /// <summary>Three passes of a box blur, which looks like a Gaussian and is quick.</summary>
     public static Pixels Blur(Pixels src, int radius)
     {

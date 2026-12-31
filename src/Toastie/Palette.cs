@@ -63,8 +63,10 @@ public static class Palette
             resources["Surface"] = SystemColors.WindowBrush;
             resources["Ink"] = SystemColors.WindowTextBrush;
             resources["Ink2"] = SystemColors.WindowTextBrush;
-            resources["Ink3"] = SystemColors.GrayTextBrush;
-            resources["Line"] = SystemColors.GrayTextBrush;
+            // Not GrayText: that means "disabled", and these are times, shortcuts and borders people need to see.
+            resources["Ink3"] = SystemColors.WindowTextBrush;
+            resources["Line"] = SystemColors.WindowTextBrush;
+            resources["Hover"] = SystemColors.WindowBrush;
             resources["Selected"] = SystemColors.HighlightBrush;
             resources["Checker"] = CheckerBrush();
             return;
@@ -73,6 +75,7 @@ public static class Palette
         Set(resources, "Paper",   dark ? "#121212" : "#F4F4F4");
         Set(resources, "Surface", dark ? "#1A1A1A" : "#FFFFFF");
         Set(resources, "Line",    dark ? "#2C2C2C" : "#E2E2E2");
+        resources["Hover"] = resources["Line"];
         Set(resources, "Ink",     dark ? "#F2F2F2" : "#111111");
         Set(resources, "Ink2",    dark ? "#A6A6A6" : "#5E5E5E");
         Set(resources, "Ink3",    dark ? "#8E8E8E" : "#6E6E6E");

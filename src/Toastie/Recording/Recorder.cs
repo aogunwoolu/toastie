@@ -302,6 +302,7 @@ public sealed class Recorder
         }
 
         _info.Save(Path.ChangeExtension(raw, ".json"));
+        await Task.Run(() => Mp4.MakeOrdinary(raw));
         var project = StudioProject.FromSettings(_app.Settings, _gif);
         var output = History.PathFor(_id, _gif ? ".gif" : ".mp4");
         try
@@ -345,6 +346,7 @@ public sealed class Recorder
             var output = History.PathFor(id, ".mp4");
             try
             {
+                await Task.Run(() => Mp4.MakeOrdinary(raw));
                 var info = await Task.Run(() => Examine(raw, notes));
                 info.Save(notes);
                 var project = StudioProject.FromSettings(app.Settings, gif: false);

@@ -162,7 +162,7 @@ public sealed class RecordingBar : FloatingWindow
         var gap = (int)(12 * m.Scale);
         var y = area.Bottom + gap;
         if (y + h > m.Work.Bottom - gap) { BottomCentre(m); return; }
-        PlacePhysical(Math.Clamp((area.Left + area.Right - w) / 2, m.Work.Left, m.Work.Right - w), y);
+        PlacePhysical(Within((area.Left + area.Right - w) / 2, m.Work.Left, m.Work.Right - w), y);
     }
 
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)

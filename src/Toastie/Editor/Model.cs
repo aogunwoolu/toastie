@@ -81,7 +81,7 @@ public sealed class LineShape : Shape
 public enum BoxKind { Rectangle, Ellipse, Highlight, Redact, Magnify, Spotlight }
 
 /// <summary>
-/// Anything that fills a rectangle. Rectangle variant 1 is filled. Redact variant 0 blurs, 1 pixelates.
+/// Anything that fills a rectangle. Rectangle variant 1 is filled. Redact variant 0 blurs, 1 pixelates, 2 covers.
 /// Spotlight variant 0 is a rectangle, 1 an ellipse. Magnify shows what's under it at twice the size.
 /// </summary>
 public sealed class BoxShape : Shape

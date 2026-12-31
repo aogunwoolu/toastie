@@ -132,7 +132,7 @@ public sealed class ColourPicker : FloatingWindow
         {
             Native.GetCursorPos(out var pt);
             var (w, h) = p.PhysicalSize();
-            p.PlacePhysical(Math.Clamp(pt.X - w / 2, m.Work.Left + 12, m.Work.Right - w - 12), Math.Clamp(pt.Y + 16, m.Work.Top + 12, m.Work.Bottom - h - 12));
+            p.PlacePhysical(Native.Within(pt.X - w / 2, m.Work.Left + 12, m.Work.Right - w - 12), Native.Within(pt.Y + 16, m.Work.Top + 12, m.Work.Bottom - h - 12));
             p._square.Focus();
         };
         p.ShowDialog();

@@ -96,8 +96,16 @@ public static class Native
         var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
         if (!GetMonitorInfo(m, ref info)) return null;
         var scale = GetDpiForMonitor(m, 0, out var dx, out _) == 0 ? dx / 96.0 : 1.0;
+#if DEBUG
+        // Development aid: BUFFET_WORK=960,490 pretends every screen has that much room, in scaled units.
+        if (Environment.GetEnvironmentVariable("BUFFET_WORK")?.Split(',') is [var ww, var wh])
+            info.rcWork = new RECT(info.rcWork.Left, info.rcWork.Top, info.rcWork.Left + (int)(int.Parse(ww) * scale), info.rcWork.Top + (int)(int.Parse(wh) * scale));
+#endif
         return new Monitor(m, info.rcMonitor, info.rcWork, scale, (info.dwFlags & 1) != 0, info.szDevice);
     }
+
+    /// <summary>Like Math.Clamp, but when something is bigger than the room it goes to the start instead of throwing.</summary>
+    public static int Within(int value, int min, int max) => Math.Max(min, Math.Min(value, max));
 
     public static Monitor MonitorAtCursor()
     {

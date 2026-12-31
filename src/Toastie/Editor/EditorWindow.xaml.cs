@@ -61,8 +61,10 @@ public partial class EditorWindow : Window
         var m = Native.MonitorAtCursor();
         var work = m.Work;
         var c = _session.Doc.Canvas;
-        var w = Math.Clamp(c.Width / m.Scale + 120, MinWidth, work.Width / m.Scale * 0.9);
-        var h = Math.Clamp(c.Height / m.Scale + 220, MinHeight, work.Height / m.Scale * 0.9);
+        var w = Math.Min(Math.Max(c.Width / m.Scale + 120, MinWidth), work.Width / m.Scale * 0.95);
+        var h = Math.Min(Math.Max(c.Height / m.Scale + 220, MinHeight), work.Height / m.Scale * 0.95);
+        MinWidth = Math.Min(MinWidth, w);
+        MinHeight = Math.Min(MinHeight, h);
         Width = w;
         Height = h;
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -126,7 +128,7 @@ public partial class EditorWindow : Window
         {
             Tool.Arrow => new[] { "Straight", "Curved", "Both ends", "Tapered" },
             Tool.Rectangle or Tool.Ellipse => new[] { "Outline", "Filled" },
-            Tool.Redact => new[] { "Blur", "Pixelate" },
+            Tool.Redact => new[] { "Blur", "Pixelate", "Cover" },
             Tool.Spotlight => new[] { "Rectangle", "Ellipse" },
             Tool.Text => TextShape.Presets,
             _ => Array.Empty<string>(),
@@ -508,11 +510,11 @@ public partial class EditorWindow : Window
             return;
         }
         var kinds = found.GroupBy(f => f.Kind).Select(g => $"{g.Count()} {g.Key}{(g.Count() == 1 ? "" : (g.Key.EndsWith("s") ? "es" : "s"))}");
-        Offer($"Found {string.Join(", ", kinds)}. Hide them with pixelation?", "Hide them", "Leave them", () =>
+        Offer($"Found {string.Join(", ", kinds)}. Cover them up?", "Hide them", "Leave them", () =>
         {
             _session.Checkpoint();
             foreach (var (_, area) in found)
-                _session.Doc.Shapes.Add(new BoxShape { Kind = BoxKind.Redact, Variant = 1, Width = 4, Rect = Rect.Offset(area, (Vector)rect.TopLeft) });
+                _session.Doc.Shapes.Add(new BoxShape { Kind = BoxKind.Redact, Variant = 2, Width = 4, Rect = Rect.Offset(area, (Vector)rect.TopLeft) });
             OnChanged();
         });
     }

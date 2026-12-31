@@ -64,7 +64,7 @@
                     </RadioButton>
                     <RadioButton Style="{StaticResource ToolButton}" Tag="Text" Content="&#xE8D2;" ToolTip="Text (T)" AutomationProperties.Name="Text" AutomationProperties.AcceleratorKey="T" />
                     <RadioButton Style="{StaticResource ToolButton}" Tag="Highlight" Content="&#xE7E6;" ToolTip="Highlighter (H). Drag along a line of text." AutomationProperties.Name="Highlighter" AutomationProperties.AcceleratorKey="H" />
-                    <RadioButton Style="{StaticResource ToolButton}" Tag="Redact" ToolTip="Blur or pixelate (B)" AutomationProperties.Name="Blur or pixelate" AutomationProperties.AcceleratorKey="B">
+                    <RadioButton Style="{StaticResource ToolButton}" Tag="Redact" ToolTip="Blur, pixelate or cover (B)" AutomationProperties.Name="Blur, pixelate or cover" AutomationProperties.AcceleratorKey="B">
                         <Path Style="{StaticResource IconPath}" Data="{StaticResource RedactIcon}" />
                     </RadioButton>
                     <RadioButton Style="{StaticResource ToolButton}" Tag="Counter" ToolTip="Step numbers (N)" AutomationProperties.Name="Step numbers" AutomationProperties.AcceleratorKey="N">

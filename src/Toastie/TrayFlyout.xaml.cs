@@ -136,6 +136,9 @@ public partial class TrayFlyout : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        // Taller than a small screen: the menu scrolls instead of running off it.
+        var room = Native.MonitorAt(_anchor.X, _anchor.Y);
+        MaxHeight = room.Work.Height / room.Scale - 24;
         Native.Corners(this, 2);
         Native.ExcludeFromCapture(this);
     }
@@ -147,8 +150,8 @@ public partial class TrayFlyout : Window
         var m = Native.MonitorAt(_anchor.X, _anchor.Y);
         Native.GetWindowRect(new WindowInteropHelper(this).Handle, out var r);
         var gap = (int)(12 * m.Scale);
-        var x = Math.Clamp(_anchor.X - r.Width / 2, m.Work.Left + gap, m.Work.Right - r.Width - gap);
-        var y = Math.Clamp(_anchor.Y - r.Height - gap, m.Work.Top + gap, m.Work.Bottom - r.Height - gap);
+        var x = Native.Within(_anchor.X - r.Width / 2, m.Work.Left + gap, m.Work.Right - r.Width - gap);
+        var y = Native.Within(_anchor.Y - r.Height - gap, m.Work.Top + gap, m.Work.Bottom - r.Height - gap);
         Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.HWND_TOPMOST, x, y, 0, 0, Native.SWP_NOSIZE);
         Activate();
         if (Captures.Children.Count > 0) ((UIElement)Captures.Children[0]).Focus();

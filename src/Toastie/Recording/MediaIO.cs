@@ -160,11 +160,131 @@ public sealed class VideoWriter : IDisposable
     private static extern void CopyMemory(IntPtr dest, IntPtr src, uint count);
 }
 
+/// <summary>Turns a crash-proof recording into an ordinary MP4, which players and Studio can move around in.</summary>
+public static class Mp4
+{
+    private static readonly Guid KeyFrame = new("9cdf01d8-a0f0-43ba-b077-eaa06cbd728a"); // MFSampleExtension_CleanPoint
+
+    /// <summary>True if an H.264 frame can be drawn without any before it: its first slice is of type 5 (IDR).</summary>
+    private static bool StandsAlone(IMFSample sample)
+    {
+        using var buffer = sample.ConvertToContiguousBuffer();
+        buffer.Lock(out var start, out _, out var length);
+        try
+        {
+            unsafe
+            {
+                var b = new ReadOnlySpan<byte>((void*)start, length);
+                var marked = b.Length > 4 && b[0] == 0 && b[1] == 0 && (b[2] == 1 || (b[2] == 0 && b[3] == 1));
+                for (var i = 0; i + 4 < b.Length;)
+                {
+                    int at; // the unit's first byte, whose low five bits are its type
+                    if (marked)
+                    {
+                        var next = b[i..].IndexOf("\0\0\u0001"u8);
+                        if (next < 0) return false;
+                        at = i + next + 3;
+                        i = at;
+                    }
+                    else
+                    {
+                        at = i + 4;
+                        i = at + System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b[i..]);
+                        if (i <= at) return false;
+                    }
+                    if (at >= b.Length) return false;
+                    if ((b[at] & 31) is var kind && kind is 1 or 5) return kind == 5;
+                }
+                return false;
+            }
+        }
+        finally { buffer.Unlock(); }
+    }
+
+    /// <summary>True for a fragmented MP4: one with "moof" boxes at its top level.</summary>
+    public static bool IsInPieces(string path)
+    {
+        try
+        {
+            using var f = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
+            var head = new byte[16];
+            while (f.Read(head, 0, 16) >= 8)
+            {
+                long size = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head);
+                var type = System.Text.Encoding.ASCII.GetString(head, 4, 4);
+                if (type == "moof") return true;
+                if (size == 1) size = System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(head.AsSpan(8));
+                if (size < 8) return false; // runs to the end of the file
+                f.Position += size - 16;
+                if (f.Position >= f.Length) return false;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    /// <summary>Copies the compressed picture and sound as they are, so it's quick and loses nothing. Leaves the file alone if it can't.</summary>
+    public static bool MakeOrdinary(string path)
+    {
+        var tmp = path + ".ordinary.mp4";
+        try
+        {
+            Media.Start();
+            using (var attrs = MediaFactory.MFCreateAttributes(1))
+            using (var reader = MediaFactory.MFCreateSourceReaderFromURL(path, null!))
+            {
+                attrs.Set(SinkWriterAttributeKeys.DisableThrottling, 1u);
+                using var writer = MediaFactory.MFCreateSinkWriterFromURL(tmp, null!, attrs);
+                var streams = new List<int>();
+                var video = -1;
+                for (var i = 0; i < 16; i++)
+                {
+                    IMFMediaType type;
+                    try { type = reader.GetNativeMediaType(i, 0); } catch { break; }
+                    using (type)
+                    {
+                        reader.SetStreamSelection(i, true);
+                        if (type.GetGUID(MediaTypeAttributeKeys.MajorType) == MediaTypeGuids.Video) video = i;
+                        var to = writer.AddStream(type);
+                        writer.SetInputMediaType(to, type, null!);
+                        streams.Add(to);
+                    }
+                }
+                if (streams.Count == 0) return false;
+                writer.BeginWriting();
+                // One stream at a time would hold the whole file in memory; reading whichever is next keeps them level.
+                for (var open = streams.Count; open > 0;)
+                {
+                    using var sample = reader.ReadSample(SourceReaderIndex.AnyStream, SourceReaderControlFlag.None, out var from, out var flags, out _);
+                    if (sample is not null)
+                    {
+                        // Reading a file in pieces, Windows marks the first frame of a piece as a key frame when it isn't one.
+                        // Copied across, that would send players to a frame they can't draw, so look at the picture itself.
+                        if (from == video) sample.Set(KeyFrame, StandsAlone(sample) ? 1u : 0u);
+                        writer.WriteSample(streams[from], sample);
+                    }
+                    if ((flags & SourceReaderFlag.EndOfStream) != 0) open--;
+                    else if ((flags & SourceReaderFlag.Error) != 0) return false;
+                }
+                writer.Finalize();
+            }
+            System.IO.File.Move(tmp, path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) { App.Log(ex); return false; }
+        finally { try { System.IO.File.Delete(tmp); } catch { } }
+    }
+}
+
 /// <summary>Reads an MP4 back as top-down BGRA frames, or as 16-bit stereo 48 kHz audio from one of its tracks.</summary>
 public sealed class VideoReader : IDisposable
 {
-    private readonly IMFSourceReader _reader;
+    private IMFSourceReader _reader;
     private readonly bool _audio;
+    private readonly string _path;
+    private bool _touched; // anything read or moved since opening
+    private readonly bool _pieces; // a crash-proof recording that hasn't been made ordinary
+    private long _at;
     public int Width { get; }
     public int Height { get; }
     public int Stride { get; private set; }
@@ -174,11 +294,14 @@ public sealed class VideoReader : IDisposable
     /// <summary>Opens the video track, or audio track number <paramref name="audioTrack"/> (0 is the first).</summary>
     public VideoReader(string path, int audioTrack = -1)
     {
+        _path = path;
+        _pieces = Mp4.IsInPieces(path);
         Media.Start();
         using var attrs = MediaFactory.MFCreateAttributes(2);
         attrs.Set(SourceReaderAttributeKeys.EnableVideoProcessing, 1u);
         _reader = MediaFactory.MFCreateSourceReaderFromURL(path, attrs);
         _audio = audioTrack >= 0;
+        _track = audioTrack;
         _reader.SetStreamSelection(SourceReaderIndex.AllStreams, false);
 
         try
@@ -220,6 +343,7 @@ public sealed class VideoReader : IDisposable
     }
 
     private readonly int _stream = (int)SourceReaderIndex.FirstVideoStream;
+    private readonly int _track;
 
     private int AudioStreamIndex(int n)
     {
@@ -258,15 +382,31 @@ public sealed class VideoReader : IDisposable
         catch { return 0; }
     }
 
+    /// <summary>
+    /// Moves to the last key frame at or before a time. In a crash-proof recording Windows either refuses or lands in the
+    /// wrong place, so that is only ever read forwards: to go back, it's opened again from the start.
+    /// </summary>
     public void Seek(long time)
     {
-        _reader.SetCurrentPosition(Math.Max(0, time));
+        if (time <= 0 && !_touched) return;
+        var moved = false;
+        if (!_pieces) try { _reader.SetCurrentPosition(Math.Max(0, time)); moved = true; } catch (SharpGen.Runtime.SharpGenException) { }
+        if (!moved)
+        {
+            if (time >= _at && !Ended) return; // it's ahead: just keep reading
+            using var again = new VideoReader(_path, _audio ? Math.Max(0, _track) : -1);
+            (_reader, again._reader) = (again._reader, _reader);
+            Stride = again.Stride;
+            _touched = false;
+            _at = 0;
+        }
         Ended = false;
     }
 
     /// <summary>Reads the next video frame into <paramref name="dest"/> (top-down BGRA, Width*4 stride). Returns its time, or -1 at the end.</summary>
     public long ReadFrame(byte[] dest)
     {
+        _touched = true;
         while (true)
         {
             using var sample = _reader.ReadSample(SourceReaderIndex.FirstVideoStream, SourceReaderControlFlag.None, out _, out var flags, out var time);
@@ -292,7 +432,7 @@ public sealed class VideoReader : IDisposable
                 buffer2D.Lock2D(out var scan0, out var pitch);
                 try { CopyRows(scan0, pitch, dest, row); }
                 finally { buffer2D.Unlock2D(); }
-                return time;
+                return _at = time;
             }
 
             buffer.Lock(out var src, out _, out var length);
@@ -304,7 +444,7 @@ public sealed class VideoReader : IDisposable
                 else CopyRows(src, stride, dest, row);
             }
             finally { buffer.Unlock(); }
-            return time;
+            return _at = time;
         }
     }
 
@@ -331,6 +471,7 @@ public sealed class VideoReader : IDisposable
     /// <summary>Reads all of an audio track as interleaved 16-bit stereo samples.</summary>
     public short[] ReadAllAudio()
     {
+        _touched = true;
         var chunks = new List<short[]>();
         var total = 0;
         while (true)

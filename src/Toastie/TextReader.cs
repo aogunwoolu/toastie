@@ -130,7 +130,9 @@ public static class TextReader
 
     private static Rect Inflate(Rect r)
     {
-        r.Inflate(3, 3);
+        // Room for tails and for letters the reader boxed a little tightly.
+        var m = Math.Max(3, r.Height * 0.2);
+        r.Inflate(m, m);
         return r;
     }
 

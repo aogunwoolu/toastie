@@ -34,23 +34,29 @@ public sealed class Thumbnails
         _monitor ??= Native.MonitorAtCursor();
         _closed.Remove(item);
         if (_shown.FirstOrDefault(s => s.Item == item) is { } already) { already.Refresh(); return; }
-        if (_shown.Count >= Max)
-        {
-            var oldest = _shown[0];
-            _shown.RemoveAt(0);
-            Remember(oldest.Item);
-            Stop(oldest);
-            oldest.Close();
-        }
+        if (_shown.Count >= Max) DropOldest();
         var w = new ThumbnailWindow(item);
         _shown.Add(w);
         w.Show();
         w.UpdateLayout();
+        // On a small screen fewer than four fit; the oldest goes rather than off the top.
+        while (_shown.Count > 1 && PileHeight(_monitor) > _monitor.Work.Height) DropOldest();
         // The new one appears in its slot at the bottom; the others slide up to make room.
         Layout(animate: true, jump: w);
         _follow.Start();
         if (!quiet) Announcer.Say(App.Current.Settings.CopyToClipboard && !item.IsVideo ? "Copied to the clipboard." : "Captured.");
     }
+
+    private void DropOldest()
+    {
+        var oldest = _shown[0];
+        _shown.RemoveAt(0);
+        Remember(oldest.Item);
+        Stop(oldest);
+        oldest.Close();
+    }
+
+    private int PileHeight(Native.Monitor m) => _shown.Sum(w => SizeOn(w, m).H) + (int)((40 + 12 * (_shown.Count - 1)) * m.Scale);
 
     /// <summary>Called by a thumbnail as it closes.</summary>
     public void Closed(ThumbnailWindow w)

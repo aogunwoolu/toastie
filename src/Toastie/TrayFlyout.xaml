@@ -5,6 +5,7 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
         Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
 
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel>
         <Grid Height="64">
             <StackPanel Margin="16,0" VerticalAlignment="Center">
@@ -30,4 +31,5 @@
         <Rectangle Height="1" Fill="{DynamicResource Line}" />
         <StackPanel x:Name="Other" Margin="0,5,0,6" KeyboardNavigation.DirectionalNavigation="Cycle" />
     </StackPanel>
+    </ScrollViewer>
 </Window>

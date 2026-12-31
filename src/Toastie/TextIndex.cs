@@ -75,7 +75,7 @@ public sealed class TextIndex
         finally { _running = false; }
     }
 
-    /// <summary>Pixelates areas of a capture and replaces it everywhere: history, saved file and clipboard. Undo it in the editor.</summary>
+    /// <summary>Covers areas of a capture and replaces it everywhere: history, saved file and clipboard. Undo it in the editor.</summary>
     public static bool Hide(App app, CaptureItem item, IReadOnlyList<Rect> areas)
     {
         try
@@ -83,7 +83,7 @@ public sealed class TextIndex
             var s = Editor.Session.Open(item);
             var (_, rect) = s.Renderer.Base(s.Doc);
             foreach (var a in areas)
-                s.Doc.Shapes.Add(new Editor.BoxShape { Kind = Editor.BoxKind.Redact, Variant = 1, Width = 4, Rect = Rect.Offset(a, (Vector)rect.TopLeft) });
+                s.Doc.Shapes.Add(new Editor.BoxShape { Kind = Editor.BoxKind.Redact, Variant = 2, Width = 4, Rect = Rect.Offset(a, (Vector)rect.TopLeft) });
             var bmp = s.Renderer.Export(s.Doc);
             var project = History.PathFor(item.Id, ".toastie");
             s.Save(project); // first, so the original is safe before the picture changes
