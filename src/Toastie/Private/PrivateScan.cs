@@ -41,6 +41,9 @@ public sealed class PrivateScan
         _cancel = cancel;
     }
 
+    /// <summary>How the last look went, for tuning.</summary>
+    internal static string LastRun = "";
+
     public static bool Available => TextReader.OcrAvailable;
 
     /// <summary>Looks through a whole recording. Throws rather than return something incomplete.</summary>
@@ -48,8 +51,11 @@ public sealed class PrivateScan
     {
         if (!Available) throw new InvalidOperationException("Windows has no text recognition installed, so private details can't be found.");
         var scan = new PrivateScan(raw, yours, progress, cancel);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         scan.ReadThrough();
+        var reading = clock.Elapsed.TotalSeconds;
         var map = scan.Follow();
+        LastRun = $"{scan.Reads} reads {reading:F1}s, following {clock.Elapsed.TotalSeconds - reading:F1}s";
         map.Words = Scramble(yours);
         progress?.Report(1);
         return map;
@@ -86,7 +92,7 @@ public sealed class PrivateScan
                 _jobs.Add(new Job(index, r.X, r.Y, Task.Run(() =>
                 {
                     var priority = Thread.CurrentThread.Priority;
-                    try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; return ScreenReader.Read(crop, thorough); }
+                    try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; return ScreenReader.Read(crop, thorough, r.Y == 0, r.Y + r.Height >= _h); }
                     finally { Thread.CurrentThread.Priority = priority; slots.Release(); }
                 })));
                 for (var y = r.Y; y < r.Y + r.Height; y++) Buffer.BlockCopy(brightness, y * _w + r.X, read, y * _w + r.X, r.Width);
@@ -213,7 +219,7 @@ public sealed class PrivateScan
             var j = _jobs[k];
             foreach (var d in ScreenReader.Find(j.Reading.Result, _yours, known))
             {
-                var placed = d with { Area = Rect.Offset(d.Area, j.X, j.Y) };
+                var placed = d.Moved(j.X, j.Y);
                 lock (seen) (seen[j.Frame] ??= new()).Add(placed);
             }
         });
@@ -276,14 +282,18 @@ public sealed class PrivateScan
                 live.RemoveAll(t => t.Over);
                 if (words[i] is { } read)
                     foreach (var t in live)
-                        if (t.Detail.Kind == Details.Unread && t.Lost == 0 && Read(t.Area, read) > 0.85 && !(seen[i]?.Any(d => Shared(d.Area, t.Area) > 0.1) ?? false)) harmless.Add(t.Detail);
+                        if (t.Detail.Kind == Details.Unread && t.Lost == 0 && t.Sure && t.Area.Top > 1 && t.Area.Bottom < _h - 1 && Read(t.Area, read) > 0.85 && !(seen[i]?.Any(d => Shared(d.Area, t.Area) > 0.1) ?? false))
+                            for (var b = t; b is not null; b = b.Before) harmless.Add(b.Detail);
             }
             if (seen[i] is { } found)
                 foreach (var d in found)
                 {
                     var t = live.Where(t => Shared(t.Area, d.Area) > 0.5).OrderByDescending(t => Shared(t.Area, d.Area)).FirstOrDefault();
-                    if (t is not null) { t.Seen(i, d.Area, frames.Get(i)); continue; }
-                    t = new Track(all.Count, d, frames.Get(i), _w, _h);
+                    // Something unreadable stands on its own each time, so finding out that one was harmless doesn't excuse another.
+                    var fresh = t is not null && t.Detail.Kind == Details.Unread;
+                    if (t is not null && !fresh) { t.Seen(i, d.Area, frames.Get(i)); continue; }
+                    if (fresh) live.Remove(t!);
+                    t = new Track(all.Count, d, frames.Get(i), _w, _h) { Before = fresh && t!.Sure && d.Kind == Details.Unread ? t : null };
                     t.Begin(i);
                     all.Add(t);
                     live.Add(t);
@@ -297,7 +307,7 @@ public sealed class PrivateScan
     private static double Read(Rect area, List<Rect> words)
     {
         double m = Math.Min(area.Width * 0.2, area.Height * 0.25), from = area.Left + m, to = area.Right - m, covered = 0, at = from;
-        foreach (var w in words.Where(w => Math.Min(w.Bottom, area.Bottom) - Math.Max(w.Top, area.Top) > 0.6 * w.Height).OrderBy(w => w.Left))
+        foreach (var w in words.Where(w => Math.Min(w.Bottom, area.Bottom) - Math.Max(w.Top, area.Top) > 0.6 * Math.Min(w.Height, area.Height)).OrderBy(w => w.Left))
         {
             var a = Math.Max(at, w.Left - area.Height * 0.25);
             var b = Math.Min(to, w.Right + area.Height * 0.25);
@@ -322,7 +332,9 @@ public sealed class PrivateScan
             if (!same)
             {
                 var (s, l) = tracks[i].At.Count < tracks[j].At.Count ? (tracks[i], tracks[j]) : (tracks[j], tracks[i]);
-                same = s.At.Any(p => l.At.TryGetValue(p.Key, out var r) && Shared(p.Value, r) > 0.6);
+                // Two different things only pass close by each other; an unreadable one might be either.
+                if (a.Kind == Details.Unread || b.Kind == Details.Unread || Details.Alike(a.Key, b.Key) > 0.5)
+                    same = s.At.Count(p => l.At.TryGetValue(p.Key, out var r) && Shared(p.Value, r) > 0.6) > s.At.Count / 2;
             }
             if (same) parent[Root(j)] = Root(i);
         }
@@ -344,6 +356,7 @@ public sealed class PrivateScan
             foreach (var t in group)
             {
                 foreach (var (frame, r) in t.At) Put(frame, r);
+                foreach (var (frame, r) in t.Also) Put(frame, r);
                 int a = t.At.Keys.Min(), b = t.At.Keys.Max();
                 for (var k = 1; k <= Before; k++) Put(a - k, t.At[a]);
                 for (var k = 1; k <= After; k++) Put(b + k, t.At[b]);

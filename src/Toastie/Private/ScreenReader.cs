@@ -51,8 +51,9 @@ public static class ScreenReader
     /// <summary>What was read, once per size it was read at, and the ink it was read from.</summary>
     internal sealed record Reading(List<List<Details.Line>> Passes, List<Ink> Ink, List<Rect> Unread);
 
-    /// <param name="thorough">Every useful size, and a second look at whatever was missed. Otherwise the best two sizes.</param>
-    internal static Reading Read(Pixels image, bool thorough)
+    /// <param name="thorough">Look again at everything that was missed, not just the longest few.</param>
+    /// <param name="top">The top of this is the top of the screen, so what's there might be cut in half. The same for the bottom.</param>
+    internal static Reading Read(Pixels image, bool thorough, bool top = false, bool bottom = false)
     {
         for (var i = 3; i < image.Data.Length; i += 4) image.Data[i] = 255; // video frames have no transparency
         var luma = Luma(image);
@@ -70,14 +71,16 @@ public static class ScreenReader
             scales.Add(a); scales.Add(b);
         }
         var passes = scales.Select(s => Read(image, s, default)).ToList();
-        if (!thorough) return Done(passes, new());
+        // Half a line of text gets misread as something harmless, so what was read there doesn't count.
+        bool Cut(Rect r) => top && r.Top <= 2 || bottom && r.Bottom >= image.Height - 2;
+        List<Rect> Unaccounted() => Missed(Chains(ink), passes, Cut).Where(r => LooksLikeText(luma, image.Width, image.Height, r)).ToList();
 
         // Ink nobody has accounted for.
         var again = 0;
-        foreach (var k in Chains(ink).Where(IsWord).OrderByDescending(k => k.Area.Width / k.Area.Height))
+        foreach (var r in Unaccounted().OrderByDescending(r => r.Width / r.Height))
         {
-            if (Share(k.Area, passes) > 0.75) continue;
-            if (++again > 60) break;
+            if (++again > (thorough ? 60 : 12)) break;
+            var k = new Ink(r, 0);
             var h = k.Area.Height;
             var crop = image.Clip(new Int32Rect((int)(k.Area.X - h * 2), (int)(k.Area.Y - h * 0.8), (int)(k.Area.Width + h * 4), (int)(h * 2.6)));
             var piece = image.Crop(crop);
@@ -89,7 +92,7 @@ public static class ScreenReader
             }
         }
         // Long unbroken pieces that still can't be read might be anything, such as a key.
-        return Done(passes, Missed(Chains(ink), passes).Where(r => LooksLikeText(luma, image.Width, image.Height, r)).ToList());
+        return Done(passes, Unaccounted());
     }
 
     /// <summary>Runs of ink joined across gaps as wide as those between letters in a fixed-width font.</summary>
@@ -113,7 +116,7 @@ public static class ScreenReader
     private static bool LooksLikeText(byte[] l, int w, int h, Rect r)
     {
         int x0 = Math.Max(0, (int)r.Left), x1 = Math.Min(w, (int)r.Right), y0 = Math.Max(0, (int)r.Top), y1 = Math.Min(h, (int)r.Bottom);
-        if (x1 - x0 < 8 || y1 - y0 < 4) return false;
+        if (x1 - x0 < 8 || y1 - y0 < 3) return false;
         var tones = new int[32];
         for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) tones[l[y * w + x] / 8]++;
         var paper = Array.IndexOf(tones, tones.Max());
@@ -133,25 +136,43 @@ public static class ScreenReader
             crossings.Add(n);
         }
         crossings.Sort();
-        return crossings[^2] > r.Width / r.Height * 0.9;
+        return crossings[^2] > Math.Max(5, r.Width / r.Height * 0.9);
     }
 
-    /// <summary>The stretches of a run, of about eight letters or more, that no pass read a word in.</summary>
-    private static List<Rect> Missed(List<Ink> chains, List<List<OcrWord>> passes)
+    /// <summary>
+    /// The stretches of a line, of about eight letters or more, that no pass read a word in. Unread pieces that follow one
+    /// another count as one: the reader says nothing at all about some card numbers, and each group in one is short.
+    /// </summary>
+    private static List<Rect> Missed(List<Ink> chains, List<List<OcrWord>> passes, Func<Rect, bool> cut)
     {
-        var list = new List<Rect>();
-        foreach (var c in chains.Where(c => IsWord(c) && c.Strokes > c.Area.Width / c.Area.Height * 1.4))
+        List<Rect> list = new(), pieces = new();
+        foreach (var c in chains.Where(c => cut(c.Area) ? c.Area.Height >= 4 && c.Strokes > 5 : c.Area.Height >= 6 && c.Area.Width > c.Area.Height && c.Strokes > c.Area.Width / c.Area.Height * 1.1))
         {
             var a = c.Area;
+            if (a.Height > 160) continue; // nothing this big goes unread
+            if (cut(a)) { if (a.Width > 40) list.Add(a); continue; }
             var from = a.Left;
             var words = passes.SelectMany(p => p).Select(w => w.Bounds)
                 .Where(b => Math.Min(b.Bottom, a.Bottom) - Math.Max(b.Top, a.Top) > 0.4 * Math.Min(b.Height, a.Height) && b.Right > a.Left && b.Left < a.Right)
                 .OrderBy(b => b.Left).Append(new Rect(a.Right, a.Top, 1, a.Height));
             foreach (var b in words)
             {
-                if (b.Left - from > a.Height * 3.5) list.Add(new Rect(from, a.Top, b.Left - from, a.Height));
+                if (b.Left - from > a.Height) pieces.Add(new Rect(from, a.Top, b.Left - from, a.Height));
                 from = Math.Max(from, b.Right);
             }
+        }
+        pieces.Sort((p, q) => p.Left.CompareTo(q.Left));
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var r = pieces[i];
+            for (var j = i + 1; j < pieces.Count; j++)
+            {
+                var q = pieces[j];
+                if (Math.Min(q.Bottom, r.Bottom) - Math.Max(q.Top, r.Top) < 0.6 * Math.Max(q.Height, r.Height) || q.Left - r.Right > r.Height * 1.1) continue;
+                r.Union(q);
+                pieces.RemoveAt(j--);
+            }
+            if (r.Width > r.Height * 3.5) list.Add(r);
         }
         return list;
     }
@@ -205,7 +226,10 @@ public static class ScreenReader
     }
 
     /// <summary>Shaped like a word of four letters or more: long, and with about as many strokes as letters would have.</summary>
-    internal static bool IsWord(Ink k) => k.Area.Height >= 6 && k.Area.Width > k.Area.Height * 1.8 && k.Strokes > k.Area.Width / k.Area.Height * 1.2;
+    internal static bool IsWord(Ink k) => k.Area.Height >= 6 && k.Area.Width > k.Area.Height * 1.8 && k.Strokes > k.Area.Width / k.Area.Height;
+
+    /// <summary>A drawn line, such as a border.</summary>
+    private static bool Rule(Ink k) => k.Area.Width > 60 && k.Area.Height < 8 && k.Strokes <= 2;
 
     internal static byte[] Luma(Pixels p)
     {
@@ -225,9 +249,9 @@ public static class ScreenReader
         {
             var coarse = new List<Ink>();
             Runs(luma, w, h, level, coarse);
-            // Seen from far enough away a paragraph looks like one big letter. If there's a word inside it, it isn't one.
+            // Seen from far enough away a paragraph looks like one big letter, and a line of text runs into the border beside it.
             foreach (var k in coarse)
-                if (!found.Any(f => f.Area.Height < k.Area.Height * 0.6 && IsWord(f) && k.Area.Contains(new Point(f.Area.X + f.Area.Width / 2, f.Area.Y + f.Area.Height / 2)))) keep.Add(k);
+                if (!found.Any(f => (f.Area.Height < k.Area.Height * 0.6 && IsWord(f) || Rule(f) && f.Area.Width > k.Area.Width * 0.5) && k.Area.Contains(new Point(f.Area.X + f.Area.Width / 2, f.Area.Y + f.Area.Height / 2)))) keep.Add(k);
             found.AddRange(keep);
             keep.Clear();
             var hw = w / 2;
@@ -314,14 +338,33 @@ public static class ScreenReader
                 foreach (var line in lines)
                     foreach (var k in known)
                         foreach (var (at, length) in Details.Like(line, k.Key, name: k.Name))
-                            all.Add(k with { Area = line.Area(at, length) });
+                        {
+                            var (from, to) = line.Room(at, length);
+                            all.Add(k with { Area = line.Area(at, length), From = from, To = to });
+                        }
         }
-        all.AddRange(read.Unread.Select(r => new Detail(Details.Unread, "", "", r)));
-        return all.Select(d => d with { Area = Grow(d.Area, read.Ink) }).ToList();
+        foreach (var r in read.Unread)
+        {
+            // It stops at the words either side, if there's clear space before them.
+            double from = double.NegativeInfinity, to = double.PositiveInfinity, l = double.PositiveInfinity, e = double.NegativeInfinity;
+            foreach (var k in read.Ink)
+                if (Math.Min(k.Area.Bottom, r.Bottom) - Math.Max(k.Area.Top, r.Top) > 0 && k.Area.Right > r.Left + 1 && k.Area.Left < r.Right - 1) { l = Math.Min(l, Math.Max(k.Area.Left, r.Left)); e = Math.Max(e, Math.Min(k.Area.Right, r.Right)); }
+            foreach (var w in read.Passes.SelectMany(p => p).SelectMany(p => p.Words).Select(w => w.Bounds))
+            {
+                if (Math.Min(w.Bottom, r.Bottom) - Math.Max(w.Top, r.Top) < 0.4 * Math.Min(w.Height, r.Height)) continue;
+                if (w.Right <= l + 2 && l - w.Right > r.Height * 0.2) from = Math.Max(from, (w.Right + l) / 2);
+                if (w.Left >= e - 2 && w.Left - e > r.Height * 0.2) to = Math.Min(to, (w.Left + e) / 2);
+            }
+            all.Add(new Detail(Details.Unread, "", "", r) { From = from, To = to });
+        }
+        return all.Select(d => d with { Area = Grow(d.Area, read.Ink, d.From, d.To) }).ToList();
     }
 
-    internal static Rect Grow(Rect area, List<Ink> ink)
+    internal static Rect Grow(Rect area, List<Ink> ink, double from, double to)
     {
+        // Never further than about forty letters.
+        from = Math.Max(from, area.Left - area.Height * 24);
+        to = Math.Min(to, area.Right + area.Height * 24);
         var r = area;
         // In a fixed-width font the letters stand apart, so what looks like a gap might not be the end of the word.
         var letters = ink.Where(k => k.Area.IntersectsWith(area) && k.Area.Height < area.Height * 1.6).Select(k => k.Area.Width).Order().ToList();
@@ -336,8 +379,11 @@ public static class ScreenReader
                 var overlap = Math.Min(k.Area.Bottom, area.Bottom + (k.Area.Height < area.Height * 0.4 ? area.Height * 0.4 : 0)) - Math.Max(k.Area.Top, area.Top);
                 if (overlap < 0.4 * Math.Min(k.Area.Height, area.Height)) continue;
                 if (k.Area.Left > r.Right + gap || k.Area.Right < r.Left - gap) continue;
+                if (k.Area.Left < from && k.Area.Right < area.Left || k.Area.Right > to && k.Area.Left > area.Right) continue; // that's the next word
                 r.Union(k.Area);
             }
+        if (r.Left < from) { r.Width -= Math.Min(from, area.Left) - r.Left; r.X = Math.Min(from, area.Left); }
+        if (r.Right > to) r.Width = Math.Max(to, area.Right) - r.Left;
         // Room for tails, for boxes drawn a little tightly, and for the softening that video adds around letters.
         r.Inflate(Math.Max(4, area.Height * 0.3), Math.Max(4, area.Height * 0.28));
         return r;

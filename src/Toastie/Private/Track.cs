@@ -22,6 +22,12 @@ internal sealed class Track
     public int Lost { get; private set; }
     public bool Over { get; private set; }
     public Dictionary<int, Rect> At { get; } = new();
+    /// <summary>Other places it might have been in a frame.</summary>
+    public List<(int Frame, Rect Area)> Also { get; } = new();
+    /// <summary>Whether the last frame was a good enough match to be sure it's the same thing.</summary>
+    public bool Sure { get; private set; } = true;
+    /// <summary>The track this one took over from, if it's certain they were of the same thing.</summary>
+    public Track? Before { get; init; }
 
     public Track(int id, Detail detail, byte[] frame, int w, int h)
     {
@@ -80,7 +86,20 @@ internal sealed class Track
         /// <summary>How many cells match with the patch at (x, y), and how many could have been seen there.</summary>
         public (int Matched, int Seen) Compare(byte[] f, int w, int h, int x, int y)
         {
-            int matched = 0, seen = 0;
+            int matched = 0, seen = 0, sampled = 0;
+            // Look at a few cells spread along it first; if none of them match, the rest won't either.
+            if (_cells.Count > 12)
+            {
+                var step = _cells.Count / 6;
+                for (var i = step / 2; i < _cells.Count; i += step)
+                {
+                    var c = _cells[i];
+                    if (x + c.X < 0 || y + c.Y < 0 || x + c.X + CellW > w || y + c.Y + CellH > h) continue;
+                    sampled++;
+                    if (Normal(f, w, h, x + c.X, y + c.Y, 1.4) is { } v && Dot(v, c.Values) > Alike) { sampled = -1; break; }
+                }
+                if (sampled >= 4) return (0, sampled);
+            }
             foreach (var c in _cells)
             {
                 int cx = x + c.X, cy = y + c.Y;
@@ -101,6 +120,7 @@ internal sealed class Track
         double best = 0;
         var to = (X: x, Y: y);
         var full = false;
+        var cells = 0;
 
         void Try(int tx, int ty)
         {
@@ -111,7 +131,7 @@ internal sealed class Track
                 if (m < Math.Min(2, p.Cells)) continue;
                 // Prefer agreement among what can be seen, but not from one or two cells at the edge.
                 var score = m / (double)Math.Max(seen, Math.Min(p.Cells, 4));
-                if (score > best + 1e-9) { best = score; to = (tx, ty); full = seen == p.Cells; }
+                if (score > best + 1e-9) { best = score; to = (tx, ty); full = seen == p.Cells; cells = m; }
             }
         }
 
@@ -119,12 +139,26 @@ internal sealed class Track
         if (best < 0.9) foreach (var (dx, dy) in moves) Try(x + dx, y + dy);
         if (best < 0.9 && _speed != (0, 0)) Try(x + _speed.X, y + _speed.Y);
         if (best is > 0.2 and < 0.9) { var c = to; for (var j = -2; j <= 2; j++) for (var i = -2; i <= 2; i++) Try(c.X + i, c.Y + j); }
-        if (best < 0.5) for (var j = -12; j <= 12; j += 1) for (var i = -12; i <= 12; i += 1) Try(x + i, y + j);
+        if (best < 0.5 && Lost < 3)
+        {
+            for (var j = -12; j <= 12; j += 2) for (var i = -12; i <= 12; i += 2) Try(x + i, y + j);
+            if (best > 0) { var c = to; for (var j = -1; j <= 1; j++) for (var i = -1; i <= 1; i++) Try(c.X + i, c.Y + j); }
+        }
 
         if (best >= 0.25)
         {
             var moved = new Rect(to.X, to.Y, Area.Width, Area.Height);
-            if (Lost > 0) for (var k = 1; k <= Lost; k++) Cover(frame + (frame > _last ? -k : k), Rect.Union(Area, moved)); // it was somewhere between the two
+            // It was somewhere between the two. Close by, cover everything between; far apart, both ends and the points on the way.
+            var near = Math.Abs(moved.X - Area.X) + Math.Abs(moved.Y - Area.Y) < Area.Height * 4;
+            for (var k = 1; k <= Lost; k++)
+            {
+                var f2 = frame + (frame > _last ? -k : k);
+                if (near) { Cover(f2, Rect.Union(Area, moved)); continue; }
+                var part = k / (double)(Lost + 1);
+                Also.Add((f2, moved));
+                Also.Add((f2, new Rect(moved.X + (Area.X - moved.X) * part, moved.Y + (Area.Y - moved.Y) * part, moved.Width, moved.Height)));
+            }
+            Sure = best >= 0.8 && cells >= 6;
             _speed = (to.X - x, to.Y - y);
             Lost = 0;
             Area = moved;
@@ -144,7 +178,7 @@ internal sealed class Track
             if (Lost == 0) { Cover(frame, Area); Area = gone; }
             Cover(frame, Area);
         }
-        else if (Lost < 4) { Cover(frame, Area); Cover(frame, gone); }
+        else if (Lost < 4) { Cover(frame, Area); Also.Add((frame, gone)); }
         if (Lost == 0) _last = frame + (frame > _last ? -1 : 1);
         if (++Lost > 10) Over = true;
     }

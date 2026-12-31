@@ -12,6 +12,12 @@ public sealed record Detail(string Kind, string Key, string Text, Rect Area)
 {
     /// <summary>For an email address, how much of the key comes before the @. A domain on its own isn't private.</summary>
     public int Name { get; init; }
+
+    /// <summary>How far it could stretch either side before running into another word.</summary>
+    public double From { get; init; } = double.NegativeInfinity;
+    public double To { get; init; } = double.PositiveInfinity;
+
+    public Detail Moved(double x, double y) => this with { Area = Rect.Offset(Area, x, y), From = From + x, To = To + x };
 }
 
 /// <summary>
@@ -41,6 +47,7 @@ public static class Details
         ("Email address", R(@"\w\S*(?:gmail|googlemail|outlook|hotmail|yahoo|icloud|proton|protonmail)\s?[.,]\s?(?:com|co|me|net|con|corn)\S*"), 0),
         ("Email address", R(@"[\w.+\-]*□\S*(?:\s?[.\-]\s?(?:co|com|org|net|uk|io|de|fr|eu|me|info))+(?!\w)"), 0), // the middle missed
         ("Card number", R($@"(?<!\d)(?:{D}{{4}}[ \-_]?){{3}}{D}{{0,7}}(?!\w)"), 8),
+        ("Card number", R(@"(?<!\d)[\d□](?:\s?[\d□]){9,24}(?!\d)"), 9), // read a digit at a time
         ("Card number", R(@"(?<!\w)(?:\d{4}\s?□[\s\d]*\d{4}|\d{4}\s?\d{4}\s?□|□\s?\d{4}\s?\d{4})(?!\w)"), 8),
         ("Card number", R($@"(?<!\d){D}{{4}}[ \-_]?{D}{{6}}[ \-_]?{D}{{5}}(?!\w)"), 10),
         ("Bank account", R(@"(?<!\w)[A-Z]{2}\d{2}\s?(?:[A-Z0-9]{4}\s?){2,7}[A-Z0-9]{0,4}(?!\w)"), 8),
@@ -58,6 +65,8 @@ public static class Details
     private static Regex R(string p, RegexOptions o = RegexOptions.None) => new(p, o | RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Token = R(@"[A-Za-z0-9_\-+/=]{20,}");
 
+    private static readonly Regex Tail = R(@"(?:[\w.+\-]{2,}@|(?:\d{4}[ \-_]?){1,3})$"), Head = R(@"^(?:\d{4}[ \-_]?){1,3}(?!\d)");
+
     /// <summary>What's between two words: 0 nothing, 1 an underscore, 2 something unread, with the clear space either side of it.</summary>
     internal readonly record struct Between(int Kind, double Before, double After);
 
@@ -69,6 +78,17 @@ public static class Details
             var r = Rect.Empty;
             for (var i = start; i < start + length; i++) if (Word[i] >= 0) r.Union(Words[Word[i]].Bounds);
             return r;
+        }
+
+        /// <summary>The edges of the words either side of a piece of it, where there's a real space between.</summary>
+        public (double From, double To) Room(int start, int length)
+        {
+            var area = Area(start, length);
+            double from = double.NegativeInfinity, to = double.PositiveInfinity;
+            int a = start - 1, b = start + length;
+            if (a > 0 && Word[a] < 0 && Word[a - 1] >= 0) from = (Words[Word[a - 1]].Bounds.Right + area.Left) / 2;
+            if (b + 1 < Word.Length && Word[b] < 0 && Word[b + 1] >= 0) to = (Words[Word[b + 1]].Bounds.Left + area.Right) / 2;
+            return (from, to);
         }
     }
 
@@ -138,6 +158,8 @@ public static class Details
                 {
                     var g = m.Groups["value"] is { Success: true } v ? (Group)v : m;
                     if (digits > 0 && g.Value.Count(char.IsDigit) < digits) continue;
+                    // Rows of circles and bars get read as noughts and ones.
+                    if (kind is "Phone number" or "Card number" or "Bank account" && (g.Value.Where(char.IsDigit).Distinct().Count() < (kind == "Phone number" ? 3 : 2) || g.Value.Count(ch => ch is >= '2' and <= '9') < (kind == "Card number" ? 1 : 3))) continue;
                     if (kind == "Email address" && !g.Value.Any(char.IsLetter)) continue;
                     Add(kind, line, g.Index, g.Length);
                 }
@@ -145,6 +167,20 @@ public static class Details
                 if (m.Value.Count(char.IsDigit) >= 4 && m.Value.Count(char.IsLetter) >= 4) Add("Password or key", line, m.Index, m.Length);
             if (yours is not null)
                 foreach (var y in yours) foreach (var (at, length) in Like(line, Key(y), wholeWords: true)) Add(Yours, line, at, length);
+        }
+        // Things that carry on over a line break.
+        foreach (var a in lines)
+        {
+            var end = Tail.Match(a.Text);
+            if (!end.Success) continue;
+            var (box, tall) = (a.Area(0, a.Text.Length), a.Words.Max(w => w.Bounds.Height));
+            var next = lines.Where(b => b != a && b.Words[0].Bounds.Top > box.Top + tall * 0.6 && b.Words[0].Bounds.Top < box.Bottom + tall * 1.6 && b.Words[0].Bounds.Left < box.Right && b.Words[^1].Bounds.Right > box.Left)
+                .OrderBy(b => b.Words[0].Bounds.Top).FirstOrDefault();
+            if (end.Value.Contains('@')) { Add("Email address", a, end.Index, end.Length); continue; }
+            if (next is null || Head.Match(next.Text) is not { Success: true } start) continue;
+            if ((end.Value + start.Value).Count(char.IsDigit) is < 12 or > 19) continue;
+            Add("Card number", a, end.Index, end.Length);
+            Add("Card number", next, start.Index, start.Length);
         }
         return found;
 
@@ -156,7 +192,8 @@ public static class Details
             // Two patterns often find the same thing; the first one names it.
             if (found.Any(f => { var both = Rect.Intersect(f.Area, area); return !both.IsEmpty && both.Width * both.Height > 0.9 * area.Width * area.Height; })) return;
             var at2 = kind == "Email address" ? text.IndexOfAny(new[] { '@', '©', '®' }) : -1;
-            found.Add(new Detail(kind, Key(text), text, area) { Name = at2 > 0 ? Key(text[..at2]).Length : 0 });
+            var (from, to) = line.Room(at, length);
+            found.Add(new Detail(kind, Key(text), text, area) { Name = at2 > 0 ? Key(text[..at2]).Length : 0, From = from, To = to });
         }
     }
 
@@ -235,7 +272,7 @@ public static class Details
         text = text.Trim();
         if (kind is "Card number" or "Phone number" or "Bank account" && text.Count(char.IsLetterOrDigit) >= 6)
             return "ending " + new string(text.Where(char.IsLetterOrDigit).TakeLast(kind == "Card number" ? 4 : 2).ToArray());
-        if (kind == "Email address" && text.IndexOf('@') is > 0 and var at) return text[0] + "…@" + text[(at + 1)..].TrimStart()[..1] + "…";
+        if (kind == "Email address" && text.IndexOf('@') is > 0 and var at) return text[0] + "…@" + string.Concat(text[(at + 1)..].TrimStart().Take(1)) + "…";
         return text.Length > 0 ? text[..1] + "…" : "";
     }
 }
