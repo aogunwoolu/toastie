@@ -245,7 +245,13 @@ public class RecordingTests
         ReadsFromAnywhere();
         Assert.Equal(tracks, VideoReader.AudioTracks(raw));
         using var after = new VideoReader(raw);
-        Assert.InRange(after.Duration / (double)Media.Second, frames / 30.0 - 0.2, frames / 30.0 + 0.2);
+        // Every frame is still there, ending when it should. The length written in the file is looser: encoders pad the sound.
+        var all = new byte[w * h * 4];
+        var (count, last) = (0, 0L);
+        for (long time; (time = after.ReadFrame(all)) >= 0; count++) last = time;
+        Assert.Equal(frames, count);
+        Assert.InRange(last, (frames - 2) * Media.Second / fps, frames * Media.Second / fps);
+        Assert.InRange(after.Duration / (double)Media.Second, frames / 30.0 - 0.1, frames / 30.0 + 0.5);
     }
 
     [Fact]
