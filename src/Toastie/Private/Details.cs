@@ -47,7 +47,6 @@ public static class Details
         ("Email address", R(@"\w\S*(?:gmail|googlemail|outlook|hotmail|yahoo|icloud|proton|protonmail)\s?[.,]\s?(?:com|co|me|net|con|corn)\S*"), 0),
         ("Email address", R(@"[\w.+\-]*□\S*(?:\s?[.\-]\s?(?:co|com|org|net|uk|io|de|fr|eu|me|info))+(?!\w)"), 0), // the middle missed
         ("Card number", R($@"(?<!\d)(?:{D}{{4}}[ \-_]?){{3}}{D}{{0,7}}(?!\w)"), 8),
-        ("Card number", R(@"(?<!\d)[\d□](?:\s?[\d□]){9,24}(?!\d)"), 9), // read a digit at a time
         ("Card number", R(@"(?<!\w)(?:\d{4}\s?□[\s\d]*\d{4}|\d{4}\s?\d{4}\s?□|□\s?\d{4}\s?\d{4})(?!\w)"), 8),
         ("Card number", R($@"(?<!\d){D}{{4}}[ \-_]?{D}{{6}}[ \-_]?{D}{{5}}(?!\w)"), 10),
         ("Bank account", R(@"(?<!\w)[A-Z]{2}\d{2}\s?(?:[A-Z0-9]{4}\s?){2,7}[A-Z0-9]{0,4}(?!\w)"), 8),
@@ -61,6 +60,7 @@ public static class Details
         ("Phone number", R($@"(?:\+\s?\d|(?<![\d.])44\s(?=\d))(?:{D}|[\s().\-_]){{4,18}}{D}(?!\w)"), 5),
         ("Phone number", R($@"(?<![\d.,£$€])\(?[0OeøØ]{D}{{2,4}}\)?[\s\-_]?{D}{{3,4}}[\s\-_]?{D}{{3,4}}(?!\w)"), 6),
         ("Phone number", R(@"(?<![\w.])\(?\d{3}\)?[\s.\-]\s?\d{3}[\s.\-]\d{4}(?!\w)"), 10),
+        ("Card number", R(@"(?<![\d+])[\d□](?:\s?[\d□]){11,24}(?!\d)"), 9), // read a digit at a time
     };
     private static Regex R(string p, RegexOptions o = RegexOptions.None) => new(p, o | RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Token = R(@"[A-Za-z0-9_\-+/=]{20,}");
@@ -119,7 +119,7 @@ public static class Details
             // In a fixed-width font even the letters of one word stand well apart.
             var pitches = row.Where(w => w.Text.Length >= 4).Select(w => w.Bounds.Width / w.Text.Length).ToList();
             var pitch = pitches.Count > 0 ? pitches.Average() : 0;
-            var even = pitches.Count > 1 && pitches.All(p => Math.Abs(p - pitch) < pitch * 0.07);
+            var even = pitches.Count > 1 && pitches.All(p => Math.Abs(p - pitch) < pitch * (pitches.Count > 2 ? 0.07 : 0.035));
             var space = even ? pitch * 0.8 : h * 0.2;
             var text = new StringBuilder();
             var map = new List<int>();

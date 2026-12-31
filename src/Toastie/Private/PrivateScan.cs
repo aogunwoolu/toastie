@@ -282,7 +282,7 @@ public sealed class PrivateScan
                 live.RemoveAll(t => t.Over);
                 if (words[i] is { } read)
                     foreach (var t in live)
-                        if (t.Detail.Kind == Details.Unread && t.Lost == 0 && t.Sure && t.Area.Top > 1 && t.Area.Bottom < _h - 1 && Read(t.Area, read) > 0.85 && !(seen[i]?.Any(d => Shared(d.Area, t.Area) > 0.1) ?? false))
+                        if (t.Detail.Kind == Details.Unread && t.Lost == 0 && t.Sure && t.Area.Top > 1 && t.Area.Bottom < _h - 1 && Read(t.Area, read) > 0.85) // anything private in it was found just now, and is followed on its own
                             for (var b = t; b is not null; b = b.Before) harmless.Add(b.Detail);
             }
             if (seen[i] is { } found)

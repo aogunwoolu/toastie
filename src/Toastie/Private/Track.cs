@@ -149,7 +149,7 @@ internal sealed class Track
         {
             var moved = new Rect(to.X, to.Y, Area.Width, Area.Height);
             // It was somewhere between the two. Close by, cover everything between; far apart, both ends and the points on the way.
-            var near = Math.Abs(moved.X - Area.X) + Math.Abs(moved.Y - Area.Y) < Area.Height * 4;
+            var near = Math.Abs(moved.X - Area.X) + Math.Abs(moved.Y - Area.Y) < Area.Height * 1.5;
             for (var k = 1; k <= Lost; k++)
             {
                 var f2 = frame + (frame > _last ? -k : k);
@@ -194,7 +194,7 @@ internal sealed class Track
         area = new Rect(Math.Floor(area.X), Math.Floor(area.Y), Math.Ceiling(area.Width), Math.Ceiling(area.Height));
         // A shorter read of the same thing doesn't make it shorter, unless it has really moved on.
         var both = Rect.Union(area, Area);
-        if (both.Width * both.Height < 1.5 * Math.Max(area.Width * area.Height, Area.Width * Area.Height)) area = both;
+        if (both.Width * both.Height < 1.5 * Math.Max(area.Width * area.Height, Detail.Area.Width * Detail.Area.Height)) area = both;
         Cover(frame, area);
         if (area != Area) { Area = area; _latest = new Patch(pixels, _w, _h, area); }
         Lost = 0;

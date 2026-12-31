@@ -73,7 +73,10 @@ public static class ScreenReader
         var passes = scales.Select(s => Read(image, s, default)).ToList();
         // Half a line of text gets misread as something harmless, so what was read there doesn't count.
         bool Cut(Rect r) => top && r.Top <= 2 || bottom && r.Bottom >= image.Height - 2;
-        List<Rect> Unaccounted() => Missed(Chains(ink), passes, Cut).Where(r => LooksLikeText(luma, image.Width, image.Height, r)).ToList();
+        List<Rect> Unaccounted() => Missed(Chains(ink), passes, Cut)
+            .Where(r => LooksLikeText(luma, image.Width, image.Height, r)
+                // Two lines seen as one: each has been looked at by itself.
+                && !ink.Any(k => k.Area.Height < r.Height * 0.55 && IsWord(k) && r.Contains(new Point(k.Area.X + k.Area.Width / 2, k.Area.Y + k.Area.Height / 2)))).ToList();
 
         // Ink nobody has accounted for.
         var again = 0;
@@ -365,7 +368,7 @@ public static class ScreenReader
         if (steps.Count < 5) return 0;
         var pitch = steps[steps.Count / 3];
         var off = steps.Average(d => Math.Abs(d / pitch - Math.Round(d / pitch)));
-        return off < 0.13 ? pitch : 0;
+        return off < 0.11 ? pitch : 0;
     }
 
     internal static Rect Grow(Rect area, Reading read, double from, double to)
