@@ -72,7 +72,11 @@ public sealed class VideoWriter : IDisposable
             input.Set(MediaTypeAttributeKeys.FrameRate, MediaFactory.Pack2UInt32AsUInt64((uint)fps, 1));
             input.Set(MediaTypeAttributeKeys.PixelAspectRatio, MediaFactory.Pack2UInt32AsUInt64(1, 1));
             input.Set(MediaTypeAttributeKeys.DefaultStride, (uint)(width * 4)); // positive: rows run top to bottom
-            _writer.SetInputMediaType(_video, input, null!);
+            // Some encoders (Windows' own, used when there's no hardware one) reorder frames to save space. A fragmented MP4
+            // written that way comes back with frames late, out of order or missing, so ask for none of it.
+            using var options = MediaFactory.MFCreateAttributes(1);
+            if (crashProof) options.Set(new Guid("8d390aac-dc5c-4200-b57f-814d04babab2"), 0u); // CODECAPI_AVEncMPVDefaultBPictureCount
+            _writer.SetInputMediaType(_video, input, options);
         }
 
         for (var i = 0; i < audioTracks; i++)
@@ -163,6 +167,25 @@ public sealed class VideoWriter : IDisposable
 /// <summary>Turns a crash-proof recording into an ordinary MP4, which players and Studio can move around in.</summary>
 public static class Mp4
 {
+    /// <summary>
+    /// True if the frames are stored in the order they're shown. An encoder that ignored the request not to reorder them steps
+    /// back every few frames; one that didn't steps back at the start of a piece at most.
+    /// </summary>
+    private static bool InOrder(string path)
+    {
+        using var reader = MediaFactory.MFCreateSourceReaderFromURL(path, null!);
+        reader.SetStreamSelection(SourceReaderIndex.AllStreams, false);
+        reader.SetStreamSelection(SourceReaderIndex.FirstVideoStream, true);
+        int count = 0, back = 0;
+        for (var before = long.MinValue;;)
+        {
+            using var sample = reader.ReadSample(SourceReaderIndex.FirstVideoStream, SourceReaderControlFlag.None, out _, out var flags, out var time);
+            if (sample is not null) { count++; if (time < before) back++; before = time; }
+            if ((flags & (SourceReaderFlag.EndOfStream | SourceReaderFlag.Error)) != 0) break;
+        }
+        return back <= 1 + count / 20;
+    }
+
     private static readonly Guid KeyFrame = new("9cdf01d8-a0f0-43ba-b077-eaa06cbd728a"); // MFSampleExtension_CleanPoint
 
     /// <summary>True if an H.264 frame can be drawn without any before it: its first slice is of type 5 (IDR).</summary>
@@ -224,12 +247,19 @@ public static class Mp4
     }
 
     /// <summary>Copies the compressed picture and sound as they are, so it's quick and loses nothing. Leaves the file alone if it can't.</summary>
-    public static bool MakeOrdinary(string path)
+    /// <param name="times">When each frame was recorded, in seconds. Windows gets the start of each piece of a crash-proof file
+    /// wrong by up to a quarter of a second, which would put the picture out of step with the sound.</param>
+    public static bool MakeOrdinary(string path, IReadOnlyList<double>? times = null)
     {
         var tmp = path + ".ordinary.mp4";
         try
         {
             Media.Start();
+            var retime = times is { Count: > 1 } && InOrder(path);
+            var frame = 0;
+            var step = retime ? (times![^1] - times[0]) / (times.Count - 1) : 0;
+            // Frames recorded after the last note was saved carry on at the usual pace.
+            double At(int i) => i < times!.Count ? times[i] : times[^1] + (i - times.Count + 1) * step;
             using (var attrs = MediaFactory.MFCreateAttributes(1))
             using (var reader = MediaFactory.MFCreateSourceReaderFromURL(path, null!))
             {
@@ -261,6 +291,13 @@ public static class Mp4
                         // Reading a file in pieces, Windows marks the first frame of a piece as a key frame when it isn't one.
                         // Copied across, that would send players to a frame they can't draw, so look at the picture itself.
                         if (from == video) sample.Set(KeyFrame, StandsAlone(sample) ? 1u : 0u);
+                        if (from == video && retime)
+                        {
+                            var at = (long)(At(frame) * Media.Second);
+                            sample.SampleTime = at;
+                            sample.SampleDuration = Math.Max(1, (long)(At(frame + 1) * Media.Second) - at);
+                            frame++;
+                        }
                         writer.WriteSample(streams[from], sample);
                     }
                     if ((flags & SourceReaderFlag.EndOfStream) != 0) open--;

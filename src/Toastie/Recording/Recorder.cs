@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -177,6 +178,7 @@ public sealed class Recorder
 
                 grab.Grab(cursor: false);
                 writer.WriteVideo(grab.Bits, grab.Stride, (long)(t * Media.Second), (long)(frameLength * Media.Second));
+                _log!.FrameWritten(t);
                 _log!.SampleCursor(t);
                 next += frameLength;
 
@@ -302,7 +304,7 @@ public sealed class Recorder
         }
 
         _info.Save(Path.ChangeExtension(raw, ".json"));
-        await Task.Run(() => Mp4.MakeOrdinary(raw));
+        await Task.Run(() => Mp4.MakeOrdinary(raw, _info.Frames));
         var project = StudioProject.FromSettings(_app.Settings, _gif);
         var output = History.PathFor(_id, _gif ? ".gif" : ".mp4");
         try
@@ -346,7 +348,12 @@ public sealed class Recorder
             var output = History.PathFor(id, ".mp4");
             try
             {
-                await Task.Run(() => Mp4.MakeOrdinary(raw));
+                await Task.Run(() =>
+                {
+                    List<double>? times = null;
+                    try { times = RecordingInfo.Load(notes).Frames; } catch { } // the notes can be cut off too
+                    Mp4.MakeOrdinary(raw, times);
+                });
                 var info = await Task.Run(() => Examine(raw, notes));
                 info.Save(notes);
                 var project = StudioProject.FromSettings(app.Settings, gif: false);
@@ -385,7 +392,8 @@ public sealed class Recorder
         for (long t; (t = video.ReadFrame(frame)) >= 0;) last = t;
         info.Seconds = last / (double)Media.Second + 1.0 / info.Fps;
         if (info.Seconds < 0.5) throw new InvalidDataException("There's nothing in this recording.");
-        if (info.CameraFile is { } cam && !File.Exists(cam)) info.CameraFile = null;
+        // The camera's file isn't crash-proof. Without it the screen recording is still worth having.
+        if (info.CameraFile is { } cam) try { using var _ = new VideoReader(cam); } catch { info.CameraFile = null; }
         return info;
     }
 

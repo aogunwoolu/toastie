@@ -30,6 +30,8 @@ public sealed class RecordingInfo
     /// <summary>Time (s), x, y, button (0 left, 1 right, 2 middle).</summary>
     public List<double[]> Clicks { get; set; } = new();
     public List<KeyPress> Keys { get; set; } = new();
+    /// <summary>When each frame was recorded (s). The crash-proof file's own times aren't reliable; these are used to put them right.</summary>
+    public List<double> Frames { get; set; } = new();
 
     public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this));
     public static RecordingInfo Load(string path) => JsonSerializer.Deserialize<RecordingInfo>(File.ReadAllText(path)) ?? new();
@@ -85,6 +87,8 @@ public sealed class InputLog : IDisposable
         File.WriteAllText(path + ".tmp", json);
         File.Move(path + ".tmp", path, overwrite: true);
     }
+
+    public void FrameWritten(double t) { lock (_lock) _info.Frames.Add(Math.Round(t, 5)); }
 
     /// <summary>Called once per frame from the recording thread.</summary>
     public void SampleCursor(double t)

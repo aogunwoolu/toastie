@@ -224,7 +224,7 @@ public class RecordingTests
             writer.Finish();
         }
 
-        void ReadsFromAnywhere()
+        void ReadsFromAnywhere(double slack)
         {
             var frame = new byte[w * h * 4];
             using var video = new VideoReader(raw);
@@ -234,21 +234,26 @@ public class RecordingTests
                 video.Seek(want);
                 long time;
                 do time = video.ReadFrame(frame); while (time >= 0 && time < want - Media.Second / fps / 2);
-                Assert.InRange(time, want - Media.Second / fps, want + 2 * Media.Second / fps);
+                Assert.InRange(time, want - Media.Second / fps, want + (long)(slack * Media.Second));
             }
         }
 
         Assert.True(Mp4.IsInPieces(raw));
-        ReadsFromAnywhere(); // as a crash would leave it
-        Assert.True(Mp4.MakeOrdinary(raw));
+        ReadsFromAnywhere(0.3); // as a crash would leave it, with Windows' own rough times
+        Assert.True(Mp4.MakeOrdinary(raw, Enumerable.Range(0, frames - 7).Select(i => i / (double)fps).ToList())); // the last few weren't noted
+
         Assert.False(Mp4.IsInPieces(raw));
-        ReadsFromAnywhere();
+        ReadsFromAnywhere(2.0 / fps);
         Assert.Equal(tracks, VideoReader.AudioTracks(raw));
         using var after = new VideoReader(raw);
         // Every frame is still there, ending when it should. The length written in the file is looser: encoders pad the sound.
         var all = new byte[w * h * 4];
         var (count, last) = (0, 0L);
-        for (long time; (time = after.ReadFrame(all)) >= 0; count++) last = time;
+        for (long time; (time = after.ReadFrame(all)) >= 0; count++)
+        {
+            Assert.InRange(time, count * Media.Second / fps - 20000, count * Media.Second / fps + 20000); // within 2 ms of when it was recorded
+            last = time;
+        }
         Assert.Equal(frames, count);
         Assert.InRange(last, (frames - 2) * Media.Second / fps, frames * Media.Second / fps);
         Assert.InRange(after.Duration / (double)Media.Second, frames / 30.0 - 0.1, frames / 30.0 + 0.5);
