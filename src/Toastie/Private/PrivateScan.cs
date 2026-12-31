@@ -280,10 +280,15 @@ public sealed class PrivateScan
                 if (live.Count > 3) Parallel.ForEach(live, t => t.Step(i, () => pixels.Value, _changed[k], moves));
                 else foreach (var t in live) t.Step(i, () => pixels.Value, _changed[k], moves);
                 live.RemoveAll(t => t.Over);
-                if (words[i] is { } read)
+                // What was read in this frame, and what was found in it, which has its own covers. The same doubt again doesn't settle a doubt.
+                List<Rect> Accounted(Track t) => seen[i] is { } also
+                    ? words[i]!.Concat(also.Where(d => d.Kind != Details.Unread || d.Area.Width < t.Area.Width * 0.6).Select(d => d.Area)).ToList() : words[i]!;
+                if (words[i] is not null)
+                {
                     foreach (var t in live)
-                        if (t.Detail.Kind == Details.Unread && t.Lost == 0 && t.Sure && t.Area.Top > 1 && t.Area.Bottom < _h - 1 && Read(t.Area, read) > 0.85) // anything private in it was found just now, and is followed on its own
+                        if (t.Detail.Kind == Details.Unread && t.Lost == 0 && t.Sure && t.Area.Top > 1 && t.Area.Bottom < _h - 1 && Read(t.Area, Accounted(t)) > 0.85) // anything private in it was found just now, and is followed on its own
                             for (var b = t; b is not null; b = b.Before) harmless.Add(b.Detail);
+                }
             }
             if (seen[i] is { } found)
                 foreach (var d in found)
@@ -333,7 +338,8 @@ public sealed class PrivateScan
             {
                 var (s, l) = tracks[i].At.Count < tracks[j].At.Count ? (tracks[i], tracks[j]) : (tracks[j], tracks[i]);
                 // Two different things only pass close by each other; an unreadable one might be either.
-                if (a.Kind == Details.Unread || b.Kind == Details.Unread || Details.Alike(a.Key, b.Key) > 0.5)
+                var alike = Math.Max(a.Area.Width, b.Area.Width) < 1.4 * Math.Min(a.Area.Width, b.Area.Width);
+                if ((a.Kind == Details.Unread || b.Kind == Details.Unread) && alike || Details.Alike(a.Key, b.Key) > 0.5)
                     same = s.At.Count(p => l.At.TryGetValue(p.Key, out var r) && Shared(p.Value, r) > 0.6) > s.At.Count / 2;
             }
             if (same) parent[Root(j)] = Root(i);
