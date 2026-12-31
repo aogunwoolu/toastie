@@ -28,12 +28,31 @@ internal sealed class Track
     public bool Sure { get; private set; } = true;
     /// <summary>The track this one took over from, if it's certain they were of the same thing.</summary>
     public Track? Before { get; init; }
+    /// <summary>Where it began, and where it was when the next one took over.</summary>
+    public Point Start { get; private set; }
+    public Point End { get; private set; }
+    public void HandOver() => End = Area.TopLeft;
+
+    /// <summary>Keeps only some of its width, given as distances from its left edge.</summary>
+    public void Narrow(List<(double From, double To)> parts)
+    {
+        var from = parts.Min(p => p.From);
+        var to = parts.Max(p => p.To);
+        Rect Cut(Rect r)
+        {
+            var left = Math.Clamp(r.Left + from, r.Left, r.Right);
+            return new Rect(left, r.Top, Math.Clamp(r.Left + to, left, r.Right) - left, r.Height);
+        }
+        foreach (var k in At.Keys.ToList()) At[k] = Cut(At[k]);
+        for (var i = 0; i < Also.Count; i++) Also[i] = (Also[i].Frame, Cut(Also[i].Area));
+    }
 
     public Track(int id, Detail detail, byte[] frame, int w, int h)
     {
         Id = id; Detail = detail; _w = w; _h = h;
         var a = detail.Area;
         Area = new Rect(Math.Floor(a.X), Math.Floor(a.Y), Math.Ceiling(a.Width), Math.Ceiling(a.Height));
+        Start = End = Area.TopLeft;
         _first = _latest = new Patch(frame, w, h, Area);
     }
 

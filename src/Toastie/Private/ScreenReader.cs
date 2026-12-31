@@ -74,7 +74,7 @@ public static class ScreenReader
         // Half a line of text gets misread as something harmless, so what was read there doesn't count.
         bool Cut(Rect r) => top && r.Top <= 2 || bottom && r.Bottom >= image.Height - 2;
         List<Rect> Unaccounted() => Missed(Chains(ink), passes, Cut)
-            .Where(r => LooksLikeText(luma, image.Width, image.Height, r)
+            .Where(r => LooksLikeText(luma, image.Width, image.Height, r, Cut(r))
                 // Two lines seen as one: each has been looked at by itself.
                 && !ink.Any(k => k.Area.Height < r.Height * 0.55 && IsWord(k) && r.Contains(new Point(k.Area.X + k.Area.Width / 2, k.Area.Y + k.Area.Height / 2)))).ToList();
 
@@ -116,7 +116,7 @@ public static class ScreenReader
     /// <summary>
     /// Text is one colour on another, crossed by about two strokes a letter. That tells it from the edges in a photo or a drawing.
     /// </summary>
-    private static bool LooksLikeText(byte[] l, int w, int h, Rect r)
+    private static bool LooksLikeText(byte[] l, int w, int h, Rect r, bool cut = false)
     {
         int x0 = Math.Max(0, (int)r.Left), x1 = Math.Min(w, (int)r.Right), y0 = Math.Max(0, (int)r.Top), y1 = Math.Min(h, (int)r.Bottom);
         if (x1 - x0 < 8 || y1 - y0 < 3) return false;
@@ -139,7 +139,7 @@ public static class ScreenReader
             crossings.Add(n);
         }
         crossings.Sort();
-        return crossings[^2] > Math.Max(5, r.Width / r.Height * 0.9);
+        return cut ? crossings[^1] > 4 : crossings[^2] > Math.Max(5, r.Width / r.Height * 0.9); // a sliver shows only the tops of the letters
     }
 
     /// <summary>
@@ -153,7 +153,7 @@ public static class ScreenReader
         {
             var a = c.Area;
             if (a.Height > 160) continue; // nothing this big goes unread
-            if (cut(a)) { if (a.Width > 40) list.Add(a); continue; }
+            if (cut(a)) { pieces.Add(a); continue; }
             var from = a.Left;
             var words = passes.SelectMany(p => p).Select(w => w.Bounds)
                 .Where(b => Math.Min(b.Bottom, a.Bottom) - Math.Max(b.Top, a.Top) > 0.4 * Math.Min(b.Height, a.Height) && b.Right > a.Left && b.Left < a.Right)

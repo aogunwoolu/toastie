@@ -43,6 +43,7 @@ public sealed class PrivateScan
 
     /// <summary>How the last look went, for tuning.</summary>
     internal static string LastRun = "";
+    internal static Action<string>? Trace;
 
     public static bool Available => TextReader.OcrAvailable;
 
@@ -230,14 +231,22 @@ public sealed class PrivateScan
         foreach (var j in _jobs)
             (words[j.Frame] ??= new()).AddRange(j.Reading.Result.Passes.SelectMany(l => l).SelectMany(l => l.Words).Where(w => w.Text.Length > 1).Select(w => Rect.Offset(w.Bounds, j.X, j.Y)));
         var harmless = new HashSet<Detail>(ReferenceEqualityComparer.Instance);
+        var partly = new Dictionary<Detail, List<(double From, double To)>>(ReferenceEqualityComparer.Instance);
 
+        if (Trace is not null)
+        {
+            foreach (var j in _jobs) Trace($"read {j.Frame} at {j.X},{j.Y}");
+            for (var i = 0; i < count; i++) if (seen[i] is { } s) foreach (var d in s) Trace($"seen {i} {d.Kind} {d.Text} {d.Area}");
+        }
         var tracks = new List<Track>();
         if (seen.Any(s => s is not null))
         {
             using var frames = new Frames(_raw, _times, _changed, _w, _h);
-            tracks.AddRange(Sweep(seen, words, harmless, frames, 1));
-            tracks.AddRange(Sweep(seen, words, harmless, frames, -1));
+            tracks.AddRange(Sweep(seen, words, harmless, partly, frames, 1));
+            tracks.AddRange(Sweep(seen, words, harmless, partly, frames, -1));
+            if (Trace is not null) foreach (var t in tracks) Trace($"track {t.Id} {t.Detail.Kind} {t.Detail.Text} born {t.Detail.Area} frames {t.At.Keys.Min()}-{t.At.Keys.Max()}{(harmless.Contains(t.Detail) ? " HARMLESS" : "")}");
             tracks.RemoveAll(t => harmless.Contains(t.Detail));
+            foreach (var t in tracks) if (partly.TryGetValue(t.Detail, out var parts)) t.Narrow(parts);
         }
         return Build(tracks, count);
     }
@@ -262,7 +271,7 @@ public sealed class PrivateScan
         return both.IsEmpty ? 0 : both.Width * both.Height / Math.Max(1, Math.Min(a.Width * a.Height, b.Width * b.Height));
     }
 
-    private List<Track> Sweep(List<Detail>?[] seen, List<Rect>?[] words, HashSet<Detail> harmless, Frames frames, int way)
+    private List<Track> Sweep(List<Detail>?[] seen, List<Rect>?[] words, HashSet<Detail> harmless, Dictionary<Detail, List<(double From, double To)>> partly, Frames frames, int way)
     {
         var all = new List<Track>();
         var live = new List<Track>();
@@ -287,7 +296,21 @@ public sealed class PrivateScan
                 {
                     foreach (var t in live)
                         if (t.Detail.Kind == Details.Unread && t.Lost == 0 && t.Sure && t.Area.Top > 1 && t.Area.Bottom < _h - 1 && Read(t.Area, Accounted(t)) > 0.85) // anything private in it was found just now, and is followed on its own
-                            for (var b = t; b is not null; b = b.Before) harmless.Add(b.Detail);
+                            {
+                            // If part of it turned out to be private, that part stays covered in the frames where it couldn't be read.
+                            var parts = (seen[i] ?? new()).Where(d => d.Kind != Details.Unread && Shared(d.Area, t.Area) > 0.2).Select(d => (From: d.Area.Left - t.Area.Left, To: d.Area.Right - t.Area.Left)).ToList();
+                            var shift = 0.0;
+                            t.HandOver();
+                            for (var b = t; b is not null; shift += b.Before is { } earlier ? b.Start.X - earlier.End.X : 0, b = b.Before)
+                                if (parts.Count == 0) { if (!partly.ContainsKey(b.Detail)) harmless.Add(b.Detail); }
+                                else
+                                {
+                                    harmless.Remove(b.Detail);
+                                    if (!partly.TryGetValue(b.Detail, out var had)) partly[b.Detail] = had = new();
+                                    // One might have started further left than the one it took over from.
+                                    had.AddRange(parts.Select(p => (p.From + shift, p.To + shift)));
+                                }
+                        }
                 }
             }
             if (seen[i] is { } found)
@@ -297,7 +320,7 @@ public sealed class PrivateScan
                     // Something unreadable stands on its own each time, so finding out that one was harmless doesn't excuse another.
                     var fresh = t is not null && t.Detail.Kind == Details.Unread;
                     if (t is not null && !fresh) { t.Seen(i, d.Area, frames.Get(i)); continue; }
-                    if (fresh) live.Remove(t!);
+                    if (fresh) { t!.HandOver(); live.Remove(t); }
                     t = new Track(all.Count, d, frames.Get(i), _w, _h) { Before = fresh && t!.Sure && d.Kind == Details.Unread ? t : null };
                     t.Begin(i);
                     all.Add(t);
