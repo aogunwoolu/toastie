@@ -345,30 +345,39 @@ public static class ScreenReader
         }
         foreach (var r in read.Unread)
         {
-            // It stops at the words either side, if there's clear space before them.
-            double from = double.NegativeInfinity, to = double.PositiveInfinity, l = double.PositiveInfinity, e = double.NegativeInfinity;
-            foreach (var k in read.Ink)
-                if (Math.Min(k.Area.Bottom, r.Bottom) - Math.Max(k.Area.Top, r.Top) > 0 && k.Area.Right > r.Left + 1 && k.Area.Left < r.Right - 1) { l = Math.Min(l, Math.Max(k.Area.Left, r.Left)); e = Math.Max(e, Math.Min(k.Area.Right, r.Right)); }
-            foreach (var w in read.Passes.SelectMany(p => p).SelectMany(p => p.Words).Select(w => w.Bounds))
-            {
-                if (Math.Min(w.Bottom, r.Bottom) - Math.Max(w.Top, r.Top) < 0.4 * Math.Min(w.Height, r.Height)) continue;
-                if (w.Right <= l + 2 && l - w.Right > r.Height * 0.2) from = Math.Max(from, (w.Right + l) / 2);
-                if (w.Left >= e - 2 && w.Left - e > r.Height * 0.2) to = Math.Min(to, (w.Left + e) / 2);
-            }
-            all.Add(new Detail(Details.Unread, "", "", r) { From = from, To = to });
+            all.Add(new Detail(Details.Unread, "", "", r));
         }
-        return all.Select(d => d with { Area = Grow(d.Area, read.Ink, d.From, d.To) }).ToList();
+        return all.Select(d => d with { Area = Grow(d.Area, read, d.From, d.To) }).ToList();
     }
 
-    internal static Rect Grow(Rect area, List<Ink> ink, double from, double to)
+    /// <summary>
+    /// How far apart the letters are if they're evenly spaced, as in a fixed-width font, or 0. There, a gap that would end a
+    /// word anywhere else is only the space around a narrow letter.
+    /// </summary>
+    private static double Pitch(Rect area, Reading read)
     {
+        var pitches = read.Passes.SelectMany(p => p).Where(l => l.Pitch > 0 && l.Words.Any(w => Math.Min(w.Bounds.Bottom, area.Bottom) - Math.Max(w.Bounds.Top, area.Top) > 0.5 * Math.Min(w.Bounds.Height, area.Height) && w.Bounds.Right > area.Left - area.Height * 12 && w.Bounds.Left < area.Right + area.Height * 12)).Select(l => l.Pitch).Order().ToList();
+        if (pitches.Count > 0) return pitches[pitches.Count / 2];
+        var middles = read.Ink.Where(k => k.Area.Width < area.Height * 1.1 && k.Area.Height > area.Height * 0.4 && k.Area.Height < area.Height * 1.6 && k.Area.Right > area.Left - area.Height * 10 && k.Area.Left < area.Right + area.Height * 10
+            && Math.Min(k.Area.Bottom, area.Bottom) - Math.Max(k.Area.Top, area.Top) > 0.5 * k.Area.Height).Select(k => k.Area.Left + k.Area.Width / 2).Order().ToList();
+        if (middles.Count < 6) return 0;
+        var steps = middles.Zip(middles.Skip(1), (a, b) => b - a).Where(d => d > area.Height * 0.25).Order().ToList();
+        if (steps.Count < 5) return 0;
+        var pitch = steps[steps.Count / 3];
+        var off = steps.Average(d => Math.Abs(d / pitch - Math.Round(d / pitch)));
+        return off < 0.13 ? pitch : 0;
+    }
+
+    internal static Rect Grow(Rect area, Reading read, double from, double to)
+    {
+        var ink = read.Ink;
+        var pitch = Pitch(area, read);
+        if (pitch > 0) (from, to) = (double.NegativeInfinity, double.PositiveInfinity);
         // Never further than about forty letters.
         from = Math.Max(from, area.Left - area.Height * 24);
         to = Math.Min(to, area.Right + area.Height * 24);
         var r = area;
-        // In a fixed-width font the letters stand apart, so what looks like a gap might not be the end of the word.
-        var letters = ink.Where(k => k.Area.IntersectsWith(area) && k.Area.Height < area.Height * 1.6).Select(k => k.Area.Width).Order().ToList();
-        var gap = area.Height * (letters.Count > 3 && letters[letters.Count / 2] < area.Height * 1.3 ? 0.5 : 0.16);
+        var gap = Math.Max(area.Height * 0.16, pitch * 0.85);
         for (var pass = 0; pass < 6; pass++)
             foreach (var k in ink)
             {

@@ -71,7 +71,7 @@ public static class Details
     internal readonly record struct Between(int Kind, double Before, double After);
 
     /// <summary>One line as read, with which word each character came from.</summary>
-    internal sealed record Line(string Text, int[] Word, IReadOnlyList<OcrWord> Words)
+    internal sealed record Line(string Text, int[] Word, IReadOnlyList<OcrWord> Words, double Pitch)
     {
         public Rect Area(int start, int length)
         {
@@ -141,7 +141,7 @@ public static class Details
                 }
                 foreach (var c in row[i].Text) { text.Append(c); map.Add(i); }
             }
-            lines.Add(new Line(text.ToString(), map.ToArray(), row));
+            lines.Add(new Line(text.ToString(), map.ToArray(), row, even ? pitch : 0));
         }
         return lines;
     }
